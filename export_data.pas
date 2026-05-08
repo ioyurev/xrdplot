@@ -618,7 +618,7 @@ begin
 end;
 
 var
-  SavedDecimalSeparator: Char;
+  SavedDecimalSeparator: String[1];
 begin
   // Set decimal separator for consistent machine-readable output
   SavedDecimalSeparator := DecimalSeparator;
