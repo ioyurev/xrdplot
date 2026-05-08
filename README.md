@@ -4,29 +4,22 @@ A comprehensive Pascal script for exporting structured X-ray diffraction (XRD) d
 
 ## Overview
 
-This project provides a complete solution for exporting detailed XRD data from HighScore Plus documents. The main script (`export_data.pas`) extracts comprehensive information including document metadata, scan parameters, phase information, peak data, refinement parameters, and raw scan points with both observed and calculated intensities.
+This project provides a complete solution for exporting detailed XRD data from HighScore Plus documents. The main script `export_data.pas` extracts comprehensive information including document metadata, scan parameters, phase information, peak data, refinement parameters, and raw scan points with both observed and calculated intensities.
 
 ## Features
 
-- **Structured Data Export**: Outputs data in organized sections with clear headers
+- **Structured Data Export**: Outputs data in organized sections with clear headers.
+- **Value with Deviation Formatting**: All refinable parameters (cell dimensions, profile shapes, peak positions/areas, etc.) are exported with their Estimated Standard Deviations (ESD) in a clear `value +- deviation` format.
 - **Comprehensive Coverage**: Includes all major XRD data types:
   - Document metadata and file information
   - Scan parameters and radiation properties
-  - Phase information with cell parameters
-  - Peak data with assignments
-  - Refinement statistics and parameters
-  - Raw scan points (observed and calculated intensities)
-- **Error Handling**: Robust error protection with safe data access functions
-- **Memory Efficient**: Streaming output for large datasets
-- **High Compatibility**: Tested with HighScore Plus version 3.0.5.15611
-
-## File Structure
-
-- `export_data.pas` - Main export script with comprehensive data extraction
-- `format_html.py` - Python utility for formatting HTML documentation
-- `XHP/` - HighScore Plus documentation files (not included in this repo, copy and extract from your distribution)
-- `check_methods.pas` - Additional Pascal utilities
-- `ScriptinginHighScorePlus_Rev52.pdf` - HighScore Plus scripting documentation
+  - Phase information (weight percentages, cell parameters, profile parameters like U,V,W)
+  - Peak data with assignments and FWHM
+  - Refinement statistics, global parameters, and background coefficients
+  - Raw scan points (observed, calculated, and background intensities)
+- **Error Handling**: Robust error protection with safe data access functions to prevent script crashes.
+- **Memory Efficient**: Streaming output for large datasets.
+- **High Compatibility**: Tested with HighScore Plus version 3.0.5.15611.
 
 ## Usage
 
@@ -44,8 +37,8 @@ The exported file will contain multiple sections:
 - `[RADIATION]` - Radiation properties
 - `[SCAN_PROPERTIES]` - Scan settings
 - `[STATISTICS]` - Data statistics
-- `[GLOBAL_PARAMETERS]` - Refinement parameters
-- `[PHASES]` - Phase information with cell parameters
+- `[GLOBAL_PARAMETERS]` - Refinement parameters & background coefficients
+- `[PHASES]` - Phase information with cell & profile parameters
 - `[REFINEMENT_SUMMARY]` - Refinement summary
 - `[PEAKS]` - Peak data with assignments
 - `[DATA_POINTS]` - Raw scan data
@@ -53,10 +46,9 @@ The exported file will contain multiple sections:
 ## Export Format
 
 The data is exported in tab-separated values (TSV) format with structured sections:
-- Headers clearly define each data section
-- Tab-separated values for easy import into spreadsheet applications
-- Multiple data types organized in logical sections
-- Peak assignments to phases where available
+- Headers clearly define each data section.
+- Tab-separated values for easy import into spreadsheet applications (Excel, Origin, Python/Pandas).
+- Guaranteed dot `.` decimal separator regardless of Windows locale settings.
 
 ## Requirements
 
@@ -69,17 +61,17 @@ The data is exported in tab-separated values (TSV) format with structured sectio
 ### HighScore API Availability
 Some properties appear in documentation but are actually inaccessible at runtime.
 - **Inaccessible properties**: `AsReceivedWeightPercentage`, `ReCalculatedWeightPercentage`, `TScan.ScanProperties` (SampleName, Mode, etc.).
-- **Strategy**: Always use try-catch blocks. If a "Property not found" error occurs, it must be removed from export.
+- **Strategy**: Always use try-catch blocks. If a "Property not found" error occurs, it must be removed from export or caught safely.
 
 ### Documentation Study
 Official documentation is the primary source of truth.
 
 ### Pascal Syntax for HighScore (FastScript)
 - **No complex enums**: Use simple integers or case statements.
-- **No 'with' statements**: Access properties directly.
+- **No 'with' statements**: Access properties directly to avoid scope confusion.
 - **No complex Exception objects**: Use simple `try...except...end` without `on E: Exception`.
 - **No 'do' in wrong places**: Ensure `for` and `while` loops have the `do` keyword correctly placed.
-- **Types**: Prefer `Double`, `Integer`, `string`. Avoid `Variant` where possible.
+- **Types**: Prefer `Double`, `Integer`, `string`. **Use `Variant` specifically when accessing complex nested OLE objects** (like `TExtendedValue` returned by `WeightPercentage` or cell parameters) to bypass strict typing limitations in the FastScript engine.
 
 ## Version History
 
@@ -89,17 +81,12 @@ Official documentation is the primary source of truth.
   - Refined file handling and error reporting.
 - **Version 1.4**: 
   - Added `SchemaVersion: 2.0` for tracking format changes.
-  - Implemented global `DecimalSeparator` restoration.
-  - Improved calculated data detection.
+  - Implemented global `DecimalSeparator` restoration using try..finally block.
+  - Improved calculated data detection via multi-point sampling.
 - **Version 1.3**: 
   - Fixed local `DecimalSeparator` and improved `SafeGetFloat` reliability.
 - **Version 1.2**: 
-  - Added refinable parameters formatting (value +- deviation).
+  - Added refinable parameters formatting (`value +- deviation`).
   - Added Phase Weight Percentage and Profile Parameters export.
+  - Added Background Coefficients export.
 - **Version 1.1**: Initial refactored release with comprehensive XRD data export.
-
-## Last Modified
-May 8, 2026
-
-## Author
-Ilya Yurev with Cline AI Assistant
