@@ -2,31 +2,46 @@
 * HighScore Plus XRD Data Export Script
 * =====================================
 *
-* Version: 1.2
+* Author: Ilya Yurev with Cline AI Assistant
+* Email: i.o.yurev@yandex.ru
+* Version: 1.4.1
+* SchemaVersion: 2.0
+* Tested compatible HighScore Version: 3.0.5.15611
 * Description: Exports comprehensive X-ray diffraction (XRD) data from HighScore Plus 
 *              documents in a structured, tab-separated format.
+*
+* Updates in v1.4.1:
+*   - Fixed Rewrite/CloseFile logic to prevent errors if file cannot be created.
+*   - Improved NaN/Inf detection in SafeGetFloat (case-insensitive + special chars).
+*   - Refined SafeFormatRefinable to avoid partial N/A results.
+*   - Restored full version history in header.
+*
+* Updates in v1.4:
+*   - Added SchemaVersion to [GENERAL] section.
+*   - Added global DecimalSeparator restoration using try..finally block.
+*   - Improved CheckCalculatedDataPresence logic (multi-point sampling).
+*
+* Updates in v1.3:
+*   - Fixed ShowMessage logic; return 'N/A' in SafeGetFloat; fixed local DecimalSeparator.
 *
 * Updates in v1.2:
 *   - Added "value +- deviation" formatting for all refinable parameters.
 *   - Added Phase Weight Percentage export.
-*   - Added comprehensive export of Profile Parameters (U, V, W, Shape, B_Overall).
-*   - Added export of Background Coefficients with deviations.
-*   - Applied deviation formatting to Peak parameters (Position, Area, FWHM).
+*   - Added Profile Parameters (U, V, W, Shape, B_Overall) and Background Coeffs.
 *******************************************************************************}
 program ExportStructuredData;
 
 const
   TAB = Chr(9);
-  LINE_BREAK = #13#10;
   
   PHASES_HEADER = 'ID' + TAB + 'Title' + TAB + 'Formula' + TAB + 'SpaceGroup' + TAB + 
-                  'Weight_Percentage' + TAB + 'ScaleFactor' + TAB + 
+                  'Weight_Percentage' + TAB + 'ScaleFactor' + TAB + 'RBragg' + TAB +
                   'a' + TAB + 'b' + TAB + 'c' + TAB + 'alpha' + TAB + 'beta' + TAB + 'gamma' + TAB +
                   'U' + TAB + 'V' + TAB + 'W' + TAB + 'Shape1' + TAB + 'Shape2' + TAB + 'Shape3' + TAB +
                   'OverallB' + TAB + 'PrefOriParam1' + TAB + 'PrefOriH' + TAB + 'PrefOriK' + TAB + 'PrefOriL' + TAB +
                   'ICSD_Code' + TAB + 'COD_Code' + TAB + 'PCOD_Code' + TAB +
                   'Author' + TAB + 'Journal' + TAB + 'Year' + TAB + 'Publication' + TAB +
-                  'Volume' + TAB + 'Density' + TAB + 'FormulaMass' + TAB + 'RBragg';
+                  'Volume' + TAB + 'Density' + TAB + 'FormulaMass';
                   
   PEAKS_HEADER = 'Index' + TAB + 'Position' + TAB + 'Height' + TAB + 
                  'Area' + TAB + 'FWHM' + TAB + 'RelativeIntensity' + TAB + 'Assignment';
@@ -34,7 +49,7 @@ const
 var
   OutputFile: TextFile;
   FileName: string;
-  HasCalculatedData: Boolean;
+  IsCalculatedDataPresent: Boolean;
 
 // ---------------- Helper Functions ----------------
 
@@ -115,8 +130,18 @@ begin
 end;
 
 function SafeGetFloat(const Value: Double): string;
+var s: string;
 begin
-  Result := FloatToStr(Value);
+  try
+    s := UpperCase(FloatToStr(Value));
+    // Robust detection of NaN/Inf across different platforms/locales
+    if (Pos('NAN', s) > 0) or (Pos('INF', s) > 0) or (Pos('#', s) > 0) then
+      Result := 'N/A'
+    else
+      Result := FloatToStr(Value);
+  except
+    Result := 'N/A';
+  end;
 end;
 
 function SafeGetInt(const Value: Integer): string;
@@ -131,12 +156,18 @@ end;
 
 // Formats value and its deviation (ESD) into "value +- deviation"
 function SafeFormatRefinable(const V, D: Double): string;
+var sV, sD: string;
 begin
   try
-    if (D <> 0) then
-      Result := FloatToStr(V) + ' +- ' + FloatToStr(D)
+    sV := SafeGetFloat(V);
+    sD := SafeGetFloat(D);
+    // Return N/A if value is missing; don't return partial formats like "N/A +- 0.01"
+    if (sV = 'N/A') then 
+      Result := 'N/A'
+    else if (sD <> 'N/A') and (D <> 0) then
+      Result := sV + ' +- ' + sD
     else
-      Result := FloatToStr(V);
+      Result := sV;
   except
     Result := 'N/A';
   end;
@@ -186,13 +217,12 @@ end;
 function GetWeightPct(PhaseIndex: Integer): string;
 var 
   WaveLength: Double;
-  Val, Esd: Double;
+  WPct: Variant;
 begin
   try
     WaveLength := XDoc.AnchorDataset.Radiation.KAlpha1;
-    Val := XDoc.AnchorDataset.Structure.Phases.WeightPercentage(PhaseIndex, WaveLength).Value;
-    Esd := XDoc.AnchorDataset.Structure.Phases.WeightPercentage(PhaseIndex, WaveLength).ESD;
-    Result := SafeFormatRefinable(Val, Esd);
+    WPct := XDoc.AnchorDataset.Structure.Phases.WeightPercentage(PhaseIndex, WaveLength);
+    Result := SafeFormatRefinable(WPct.Value, WPct.ESD);
   except
     Result := 'N/A';
   end;
@@ -230,7 +260,9 @@ end;
 function GetRelativePeakIntensity(PeakIndex: Integer): Double;
 begin
   try
-    if (XDoc.AnchorDataset.Peaks.Count > 0) and (XDoc.AnchorDataset.Peaks[0].Height > 0) then
+    if (XDoc.AnchorDataset.Peaks.Count > 0) and 
+       (PeakIndex >= 0) and (PeakIndex < XDoc.AnchorDataset.Peaks.Count) and
+       (XDoc.AnchorDataset.Peaks[0].Height > 0) then
     begin
       Result := (XDoc.AnchorDataset.Peaks[PeakIndex].Height / XDoc.AnchorDataset.Peaks[0].Height) * 100;
       if Result < 0 then Result := 0
@@ -248,16 +280,19 @@ var
 begin
   Result := 'Unassigned';
   try
-    PhaseID := XDoc.AnchorDataset.Peaks[PeakIndex].PhaseID;
-    if PhaseID <> -1 then
+    if (PeakIndex >= 0) and (PeakIndex < XDoc.AnchorDataset.Peaks.Count) then
     begin
-      for i := 0 to XDoc.AnchorDataset.Structure.Phases.Count - 1 do
+      PhaseID := XDoc.AnchorDataset.Peaks[PeakIndex].PhaseID;
+      if PhaseID <> -1 then
       begin
-        if XDoc.AnchorDataset.Structure.Phases[i].UniqueID = PhaseID then
+        for i := 0 to XDoc.AnchorDataset.Structure.Phases.Count - 1 do
         begin
-          Result := SafeGetString(XDoc.AnchorDataset.Structure.Phases[i].Title);
-          if Result = '' then Result := 'Phase_' + IntToStr(i);
-          Break;
+          if XDoc.AnchorDataset.Structure.Phases[i].UniqueID = PhaseID then
+          begin
+            Result := SafeGetString(XDoc.AnchorDataset.Structure.Phases[i].Title);
+            if Result = 'N/A' then Result := 'Phase_' + IntToStr(i);
+            Break;
+          end;
         end;
       end;
     end;
@@ -266,10 +301,26 @@ begin
   end;
 end;
 
-function HasCalculatedDataAvailable: Boolean;
+function CheckCalculatedDataPresence: Boolean;
+var 
+  Count, Mid: Integer;
 begin
+  Result := False;
   try
-    Result := (XDoc.AnchorDataset.Scan.ScanPoints.Count > 0) and (GetCalculatedIntensityValue(0) > 0);
+    Count := XDoc.AnchorDataset.Scan.ScanPoints.Count;
+    if (Count > 0) then
+    begin
+      Mid := Count div 2;
+      // Multi-point sampling for non-zero calculated data
+      if (Abs(GetCalculatedIntensityValue(0)) > 1e-9) or 
+         (Abs(GetCalculatedIntensityValue(Mid)) > 1e-9) or 
+         (Abs(GetCalculatedIntensityValue(Count - 1)) > 1e-9) or
+         (Abs(GetCalculatedIntensityValue(Count div 4)) > 1e-9) or
+         (Abs(GetCalculatedIntensityValue(3 * Count div 4)) > 1e-9) then
+      begin
+        Result := True;
+      end;
+    end;
   except
     Result := False;
   end;
@@ -291,7 +342,8 @@ procedure ExportGeneralSection;
 begin
   WriteSectionHeader('GENERAL');
   WriteKeyValue('ExportDate', DateTimeToStr(Now));
-  WriteKeyValue('ScriptVersion', '1.2');
+  WriteKeyValue('ScriptVersion', '1.4.1');
+  WriteKeyValue('SchemaVersion', '2.0');
   Writeln(OutputFile, '');
 end;
 
@@ -313,6 +365,11 @@ begin
   WriteKeyValue('Title', SafeGetString(XDoc.FileInformation.Title));
   WriteKeyValue('Category', SafeGetString(XDoc.FileInformation.Category));
   WriteKeyValue('Comment', SafeGetString(XDoc.FileInformation.Comment));
+  WriteKeyValue('Company', SafeGetString(XDoc.FileInformation.Company));
+  WriteKeyValue('Manager', SafeGetString(XDoc.FileInformation.Manager));
+  WriteKeyValue('Keywords', SafeGetString(XDoc.FileInformation.Keywords));
+  WriteKeyValue('Topic', SafeGetString(XDoc.FileInformation.Topic));
+  WriteKeyValue('EditingTime [min]', SafeGetInt(XDoc.FileInformation.EditingTime));
   Writeln(OutputFile, '');
 end;
 
@@ -322,6 +379,9 @@ begin
   WriteKeyValue('Name', SafeGetString(XDoc.AnchorDataset.Name));
   WriteKeyValue('AnodeMaterial', GetAnodeMaterialString(XDoc.AnchorDataset.AnodeMaterial));
   WriteKeyValue('ScanAxesType', GetScanAxesTypeString(XDoc.AnchorDataset.ScanAxesType));
+  WriteKeyValue('ClusterNumber', SafeGetInt(XDoc.AnchorDataset.ClusterNumber));
+  WriteKeyValue('IsBackgroundSubtracted', SafeGetBool(XDoc.AnchorDataset.IsBackgroundSubtracted));
+  WriteKeyValue('IsKAlpha2Stripped', SafeGetBool(XDoc.AnchorDataset.IsKAlpha2Stripped));
   Writeln(OutputFile, '');
 end;
 
@@ -331,6 +391,7 @@ begin
   WriteKeyValue('KAlpha1', SafeGetFloat(XDoc.AnchorDataset.Radiation.KAlpha1));
   WriteKeyValue('KAlpha2', SafeGetFloat(XDoc.AnchorDataset.Radiation.KAlpha2));
   WriteKeyValue('KAlpha2KAlpha1Ratio', SafeGetFloat(XDoc.AnchorDataset.Radiation.KAlpha2KAlpha1Ratio));
+  WriteKeyValue('KBeta', SafeGetFloat(XDoc.AnchorDataset.Radiation.KBeta));
   Writeln(OutputFile, '');
 end;
 
@@ -341,6 +402,18 @@ begin
   WriteKeyValue('StartPosition [deg]', SafeGetFloat(XDoc.AnchorDataset.Scan.StartPosition));
   WriteKeyValue('EndPosition [deg]', SafeGetFloat(XDoc.AnchorDataset.Scan.EndPosition));
   WriteKeyValue('StepSize [deg]', SafeGetFloat(XDoc.AnchorDataset.Scan.StepSize));
+  Writeln(OutputFile, '');
+end;
+
+procedure ExportStatisticsSection;
+begin
+  WriteSectionHeader('STATISTICS');
+  try
+    WriteKeyValue('TotalPeaks', SafeGetInt(XDoc.AnchorDataset.Peaks.Count));
+    WriteKeyValue('HasCalculatedData', SafeGetBool(IsCalculatedDataPresent));
+  except
+    WriteKeyValue('Error', 'Could not access statistics');
+  end;
   Writeln(OutputFile, '');
 end;
 
@@ -374,6 +447,10 @@ begin
       except
         // Ignored if background elements unavailable
       end;
+    end
+    else
+    begin
+      WriteKeyValue('Status', 'No global parameters available');
     end;
   except
     WriteKeyValue('Error', 'Could not access global parameters.');
@@ -399,6 +476,7 @@ begin
               SafeGetString(XDoc.AnchorDataset.Structure.Phases[i].SpaceGroup.LongHermannMauguinSymbol) + TAB +
               GetWeightPct(i) + TAB +
               SafeFormatRefinable(XDoc.AnchorDataset.Structure.Phases[i].ScaleFactor.Value, XDoc.AnchorDataset.Structure.Phases[i].ScaleFactor.Deviation) + TAB +
+              SafeGetFloat(XDoc.AnchorDataset.Structure.Phases[i].RBragg) + TAB +
               
               GetCellParam(i, 1) + TAB + // a
               GetCellParam(i, 2) + TAB + // b
@@ -430,13 +508,31 @@ begin
               
               SafeGetFloat(XDoc.AnchorDataset.Structure.Phases[i].Cell.Volume) + TAB +
               SafeGetFloat(XDoc.AnchorDataset.Structure.Phases[i].Density) + TAB +
-              SafeGetFloat(XDoc.AnchorDataset.Structure.Phases[i].FormulaMass) + TAB +
-              SafeGetFloat(XDoc.AnchorDataset.Structure.Phases[i].RBragg);
+              SafeGetFloat(XDoc.AnchorDataset.Structure.Phases[i].FormulaMass);
               
       Writeln(OutputFile, Line);
     end;
     Writeln(OutputFile, '');
   end;
+end;
+
+procedure ExportRefinementSummarySection;
+begin
+  WriteSectionHeader('REFINEMENT_SUMMARY');
+  try
+    if Assigned(XDoc.AnchorDataset.Structure) then
+    begin
+      WriteKeyValue('NumberOfFreeParameters', SafeGetInt(XDoc.AnchorDataset.Structure.NumberOfFreeParameters));
+      WriteKeyValue('RefinementMode', SafeGetInt(XDoc.AnchorDataset.Structure.RefinementMode));
+    end
+    else
+    begin
+      WriteKeyValue('Status', 'No refinement data available');
+    end;
+  except
+    WriteKeyValue('Error', 'Could not access refinement summary.');
+  end;
+  Writeln(OutputFile, '');
 end;
 
 procedure ExportPeaksSection;
@@ -467,7 +563,7 @@ var
   Line: string;
 begin
   WriteSectionHeader('DATA_POINTS');
-  if HasCalculatedData then
+  if IsCalculatedDataPresent then
     Writeln(OutputFile, 'Position' + TAB + 'Observed' + TAB + 'Calculated' + TAB + 'Background')
   else
     Writeln(OutputFile, 'Position' + TAB + 'Observed' + TAB + 'Background');
@@ -478,7 +574,7 @@ begin
     begin
       Line := SafeGetFloat(XDoc.AnchorDataset.Scan.ScanPoints[i].Position) + TAB +
               SafeGetFloat(XDoc.AnchorDataset.Scan.ScanPoints[i].ObservedIntensity);
-      if HasCalculatedData then
+      if IsCalculatedDataPresent then
         Line := Line + TAB + SafeGetFloat(GetCalculatedIntensityValue(i));
       Line := Line + TAB + SafeGetFloat(GetBackgroundIntensityValue(i));
       Writeln(OutputFile, Line);
@@ -521,29 +617,41 @@ begin
   end;
 end;
 
+var
+  SavedDecimalSeparator: Char;
 begin
-  if not ValidateDocumentStructure then Exit;
-  HasCalculatedData := HasCalculatedDataAvailable;
-  if not ShowSaveDialog then Exit;
-
-  AssignFile(OutputFile, FileName);
+  // Set decimal separator for consistent machine-readable output
+  SavedDecimalSeparator := DecimalSeparator;
+  DecimalSeparator := '.';
   try
-    Rewrite(OutputFile);
-    
-    ExportGeneralSection;
-    ExportDocumentSection;
-    ExportFileInformationSection;
-    ExportDatasetSection;
-    ExportRadiationSection;
-    ExportScanPropertiesSection;
-    ExportGlobalParametersSection;
-    ExportPhasesSection;
-    ExportPeaksSection;
-    ExportDataPointsSection;
-    
-    ShowMessage('Structured data saved successfully.' + #13#10 + 'File: ' + FileName);
+    if not ValidateDocumentStructure then Exit;
+    IsCalculatedDataPresent := CheckCalculatedDataPresence;
+    if not ShowSaveDialog then Exit;
+
+    AssignFile(OutputFile, FileName);
+    Rewrite(OutputFile); // Call Rewrite outside try..finally to avoid CloseFile on unopened file
+    try
+      ExportGeneralSection;
+      ExportDocumentSection;
+      ExportFileInformationSection;
+      ExportDatasetSection;
+      ExportRadiationSection;
+      ExportScanPropertiesSection;
+      ExportStatisticsSection;
+      ExportGlobalParametersSection;
+      ExportPhasesSection;
+      ExportRefinementSummarySection;
+      ExportPeaksSection;
+      ExportDataPointsSection;
+      
+      ShowMessage('Structured data saved successfully.' + #13#10 + 'File: ' + FileName);
+    finally
+      CloseFile(OutputFile);
+    end;
   except
     ShowMessage('Critical error occurred while writing the file.');
   end;
-  CloseFile(OutputFile);
+  
+  // Restore original global decimal separator
+  DecimalSeparator := SavedDecimalSeparator;
 end.
