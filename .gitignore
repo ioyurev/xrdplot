@@ -79,4 +79,5 @@ XHP/*
 *.chm
 
 help/*
-diff.txt
+diff.diff
+head.diff
