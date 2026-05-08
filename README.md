@@ -58,18 +58,28 @@ The data is exported in tab-separated values (TSV) format with structured sectio
 - Multiple data types organized in logical sections
 - Peak assignments to phases where available
 
-## Python Utilities
-
-The `format_html.py` script provides HTML formatting capabilities for the documentation files in the XHP directory, ensuring proper formatting of the HighScore Plus documentation for easy AI assistance. The script automatically processes all HTML files in the `XHP/` directory relative to the script's location.
-
 ## Requirements
 
 - HighScore Plus (tested with version 3.0.5.15611)
 - **FastScript Compatibility**: The script is optimized for the FastScript engine used in HighScore Plus. Note that standard Pascal `Char` type is not supported; `String[1]` is used as a replacement.
 - For HTML docs formatting: Python with BeautifulSoup4 library
 
-## Error Handling
-... (existing content) ...
+## Development & API Guidelines
+
+### HighScore API Availability
+Some properties appear in documentation but are actually inaccessible at runtime.
+- **Inaccessible properties**: `AsReceivedWeightPercentage`, `ReCalculatedWeightPercentage`, `TScan.ScanProperties` (SampleName, Mode, etc.).
+- **Strategy**: Always use try-catch blocks. If a "Property not found" error occurs, it must be removed from export.
+
+### Documentation Study
+Official documentation is the primary source of truth.
+
+### Pascal Syntax for HighScore (FastScript)
+- **No complex enums**: Use simple integers or case statements.
+- **No 'with' statements**: Access properties directly.
+- **No complex Exception objects**: Use simple `try...except...end` without `on E: Exception`.
+- **No 'do' in wrong places**: Ensure `for` and `while` loops have the `do` keyword correctly placed.
+- **Types**: Prefer `Double`, `Integer`, `string`. Avoid `Variant` where possible.
 
 ## Version History
 
@@ -87,13 +97,9 @@ The `format_html.py` script provides HTML formatting capabilities for the docume
   - Added refinable parameters formatting (value +- deviation).
   - Added Phase Weight Percentage and Profile Parameters export.
 - **Version 1.1**: Initial refactored release with comprehensive XRD data export.
-- **Last Modified**: May 8, 2026
-- **Author**: Ilya Yurev with Cline AI Assistant
 
-## Contributing
+## Last Modified
+May 8, 2026
 
-This project is designed for the PANalytical HighScore Plus community. Contributions for additional data export features or improvements are welcome.
-
-## License
-
-This project is available as-is for research and academic use.
+## Author
+Ilya Yurev with Cline AI Assistant

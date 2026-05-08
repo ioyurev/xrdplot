@@ -9,25 +9,6 @@
 * Tested compatible HighScore Version: 3.0.5.15611
 * Description: Exports comprehensive X-ray diffraction (XRD) data from HighScore Plus 
 *              documents in a structured, tab-separated format.
-*
-* Updates in v1.4.1:
-*   - Fixed Rewrite/CloseFile logic to prevent errors if file cannot be created.
-*   - Improved NaN/Inf detection in SafeGetFloat (case-insensitive + special chars).
-*   - Refined SafeFormatRefinable to avoid partial N/A results.
-*   - Restored full version history in header.
-*
-* Updates in v1.4:
-*   - Added SchemaVersion to [GENERAL] section.
-*   - Added global DecimalSeparator restoration using try..finally block.
-*   - Improved CheckCalculatedDataPresence logic (multi-point sampling).
-*
-* Updates in v1.3:
-*   - Fixed ShowMessage logic; return 'N/A' in SafeGetFloat; fixed local DecimalSeparator.
-*
-* Updates in v1.2:
-*   - Added "value +- deviation" formatting for all refinable parameters.
-*   - Added Phase Weight Percentage export.
-*   - Added Profile Parameters (U, V, W, Shape, B_Overall) and Background Coeffs.
 *******************************************************************************}
 program ExportStructuredData;
 
