@@ -65,20 +65,29 @@ The `format_html.py` script provides HTML formatting capabilities for the docume
 ## Requirements
 
 - HighScore Plus (tested with version 3.0.5.15611)
+- **FastScript Compatibility**: The script is optimized for the FastScript engine used in HighScore Plus. Note that standard Pascal `Char` type is not supported; `String[1]` is used as a replacement.
 - For HTML docs formatting: Python with BeautifulSoup4 library
 
 ## Error Handling
-
-The script includes comprehensive error handling:
-- Safe property access with fallback to 'N/A' for inaccessible properties
-- Document structure validation before processing
-- Memory-efficient streaming output
-- Graceful handling of missing data
+... (existing content) ...
 
 ## Version History
 
-- **Version 1.0**: Initial release with comprehensive XRD data export
-- **Last Modified**: September 28, 2025
+- **Version 1.4.1**: 
+  - Fixed FastScript compatibility (replaced `Char` with `String[1]`).
+  - Improved NaN/Inf detection in floating-point values.
+  - Refined file handling and error reporting.
+- **Version 1.4**: 
+  - Added `SchemaVersion: 2.0` for tracking format changes.
+  - Implemented global `DecimalSeparator` restoration.
+  - Improved calculated data detection.
+- **Version 1.3**: 
+  - Fixed local `DecimalSeparator` and improved `SafeGetFloat` reliability.
+- **Version 1.2**: 
+  - Added refinable parameters formatting (value +- deviation).
+  - Added Phase Weight Percentage and Profile Parameters export.
+- **Version 1.1**: Initial refactored release with comprehensive XRD data export.
+- **Last Modified**: May 8, 2026
 - **Author**: Ilya Yurev with Cline AI Assistant
 
 ## Contributing
