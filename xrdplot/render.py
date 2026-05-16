@@ -11,53 +11,36 @@ from typing import Callable, TYPE_CHECKING
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 
-if TYPE_CHECKING:
-    from matplotlib.axes import Axes
-    from matplotlib.figure import Figure
-
-from .models import XRDData
+from .models import PhaseStyle, ProfileColors, XRDData
 from .parser import parse_xrd_file
 from .plot import Plot
-from .styles import AxisLabels, PhaseStyle, ProfileColors
-
-# Готовые наборы подписей для удобства импорта
-LABELS_EN = AxisLabels(
-    xlabel=r'2$\theta$, degrees',
-    ylabel='$I$, cts',
-    panel_letters='abcdefghijklmnopqrstuvwxyz',
-)
-
-LABELS_RU = AxisLabels(
-    xlabel=r'2$\theta$, град.',
-    ylabel='$I$, имп',
-    panel_letters='абвгдежзиклмнопрстуфхцчшщэюя',
-)
 
 
 @dataclass
-class DiffractogramConfig:
+class Diffractogram:
     """Конфигурация одного диффрактограмма на фигуре.
 
-    Attributes:
+    Args:
         file:         Путь к файлу экспорта.
-        pretty_names: Словарь ``{phase_id: PhaseStyle}`` — переопределение
-                      имени и/или цвета фаз. Ключи — идентификаторы фаз
-                      из секции ``[PEAKS]`` файла экспорта.
+        pretty_names: Словарь ``{phase_id: PhaseStyle}`` —
+                      переопределение имени и/или цвета фазы.
         title:        Подпись панели. ``None`` → без подписи.
 
     Examples:
         ::
 
-            DiffractogramConfig(
+            xrdplot.Diffractogram(
                 file='sample.txt',
                 pretty_names={
-                    'Gd2O3': PhaseStyle(
-                        label=r'Gd$_2$O$_3$: Yb, Er',
+                    'Gd2O3': xrdplot.PhaseStyle(
+                        label=r'Gd$_2$O$_3$',
                         color='steelblue',
                     ),
                 },
-                title='После отжига',
+                title='After annealing',
             )
     """
 
@@ -67,41 +50,41 @@ class DiffractogramConfig:
 
 
 @dataclass
-class PlotSettings:
+class Settings:
     """Глобальные настройки внешнего вида фигуры.
 
-    Attributes:
-        subtract_bkg:      Вычитать фон.
-        normalize:         Нормировать на максимум.
-        show_bragg:        Отображать отметки Брэгга.
-        show_diff:         Отображать разностную кривую.
-        show_rb:           Добавлять R_B в легенду.
-        show_rwp:          ``'legend'``, ``'text'`` или ``False``.
-        legend_no_overlap: Расширять ylim под легенду.
+    Args:
+        subtract_bkg:       Вычитать фон перед отображением.
+        normalize:          Нормировать профили на максимум.
+        show_bragg:         Отображать отметки Брэгга.
+        show_diff:          Отображать разностную кривую.
+        show_rb:            Добавлять R_B в легенду фаз.
+        show_rwp:           ``'legend'``, ``'text'`` или ``False``.
+        legend_no_overlap:  Расширять ylim, чтобы легенда не
+                            перекрывала данные.
         legend_transparent: Прозрачный фон легенды.
-        labels:            Подписи осей и буквы панелей.
-                           Используйте ``LABELS_EN`` или ``LABELS_RU``
-                           или создайте свой :class:`~xrdplot.styles.AxisLabels`.
-        colors:            Цвета obs/calc/diff.
-        xlim:              Диапазон 2θ, градусы.
-        ncols:             Число колонок (при n > 1).
-        panel_size:        Размер панели (ш × в), дюймы.
-        figsize:           Явный размер фигуры; перекрывает ``panel_size``.
-        dpi:               Разрешение.
-        yscale:            Функция преобразования оси Y.
-                           Применяется к массивам obs и calc после
-                           нормировки/вычитания фона.
-                           Примеры::
+        xlabel:             Подпись оси X.
+        ylabel:             Подпись оси Y.
+        panel_letters:      Строка символов для меток панелей.
+        colors:             Цвета obs/calc/diff.
+        xlim:               Диапазон 2θ, градусы.
+        ncols:              Число колонок (при n > 1).
+        panel_size:         Размер одной панели (ш × в), дюймы.
+                            Игнорируется если задан ``figsize``.
+        figsize:            Явный размер фигуры (ш × в), дюймы.
+        dpi:                Разрешение.
+        yscale:             Функция преобразования оси Y.
+                            Применяется к obs и calc после нормировки.
+                            Примеры::
 
-                               yscale=lambda y: y / 1000
-                               yscale=np.sqrt
-                               yscale=np.log10
+                                yscale=lambda y: y / 1000
+                                yscale=np.sqrt
+                                yscale=np.log10
 
-                           ``None`` — без преобразования.
-        marker_size:       Размер маркеров (пункты²).
-        calc_linewidth:    Толщина линии calc.
-        legend_loc:        Позиция легенды.
-        show_panel_labels: Буквенные метки панелей.
+        marker_size:        Размер маркеров (пункты²).
+        calc_linewidth:     Толщина линии calc.
+        legend_loc:         Позиция легенды.
+        show_panel_labels:  Буквенные метки панелей.
     """
 
     subtract_bkg: bool = False
@@ -112,7 +95,9 @@ class PlotSettings:
     show_rwp: str | bool = 'legend'
     legend_no_overlap: bool = True
     legend_transparent: bool = True
-    labels: AxisLabels = field(default_factory=lambda: LABELS_EN)
+    xlabel: str = r'2$\theta$, degrees'
+    ylabel: str = '$I$, cts'
+    panel_letters: str = 'abcdefghijklmnopqrstuvwxyz'
     colors: ProfileColors = field(default_factory=ProfileColors)
     xlim: tuple[float, float] = (15.0, 60.0)
     ncols: int = 2
@@ -125,8 +110,6 @@ class PlotSettings:
     legend_loc: str = 'best'
     show_panel_labels: bool = True
 
-
-# ── вспомогательные ───────────────────────────────────────────────────────────
 
 def _make_axes(fig: Figure, n: int, ncols: int) -> list[Axes]:
     nrows = math.ceil(n / ncols)
@@ -148,7 +131,7 @@ def _make_axes(fig: Figure, n: int, ncols: int) -> list[Axes]:
     return axes
 
 
-def _print_info(cfg: DiffractogramConfig, data: XRDData) -> None:
+def _print_info(cfg: Diffractogram, data: XRDData) -> None:
     print(f'--- {Path(cfg.file).name} ---')
     if data.stats:
         s = data.stats
@@ -179,11 +162,9 @@ def _print_info(cfg: DiffractogramConfig, data: XRDData) -> None:
     print('-' * 40)
 
 
-# ── публичная функция ─────────────────────────────────────────────────────────
-
 def build_figure(
-    diffractograms: list[DiffractogramConfig],
-    settings: PlotSettings,
+    diffractograms: list[Diffractogram],
+    settings: Settings,
 ) -> Figure:
     """Создаёт многопанельную фигуру matplotlib.
 
@@ -194,7 +175,6 @@ def build_figure(
     Returns:
         Готовый :class:`~matplotlib.figure.Figure`.
     """
-    L = settings.labels
     n = len(diffractograms)
     ncols = 1 if n == 1 else settings.ncols
     nrows = math.ceil(n / ncols)
@@ -256,7 +236,7 @@ def build_figure(
 
         if settings.show_panel_labels:
             ax.text(
-                0.02, 0.98, f'({L.panel_letters[i]})',
+                0.02, 0.98, f'({settings.panel_letters[i]})',
                 transform=ax.transAxes, va='top', ha='left', fontsize=16,
             )
 
@@ -268,8 +248,8 @@ def build_figure(
         if not in_last and not in_penult:
             ax.tick_params(labelbottom=False)
 
-    syl = fig.supylabel(L.ylabel)
-    fig.supxlabel(L.xlabel)
+    syl = fig.supylabel(settings.ylabel)
+    fig.supxlabel(settings.xlabel)
     plt.tight_layout()
 
     if incomplete and n % ncols == 1 and nrows >= 2:

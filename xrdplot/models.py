@@ -1,32 +1,17 @@
 """
-Доменные модели пакета xrdplot.
-
-Не зависит от matplotlib и файловой системы.
+Доменные модели и стили пакета xrdplot.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from typing import NamedTuple
+from dataclasses import dataclass, field
+from typing import Callable, NamedTuple
 
 import numpy as np
 
 
 @dataclass(frozen=True)
 class ValueWithError:
-    """Физическая величина с погрешностью.
-
-    Attributes:
-        value: Числовое значение.
-        error: Абсолютная погрешность; ``None`` — не определена.
-
-    Examples:
-        >>> str(ValueWithError(3.14159, 0.002))
-        '3.142 ± 0.002'
-        >>> ValueWithError(3.14159, 0.002).to_compact()
-        '3.14(2)'
-    """
-
     value: float
     error: float | None = None
 
@@ -44,7 +29,6 @@ class ValueWithError:
             return f"{self.value} ± {self.error}"
 
     def to_compact(self) -> str:
-        """Компактная нотация ``'3.14(2)'``."""
         if self.error is None or self.error == 0.0:
             return f"{self.value}"
         try:
@@ -64,15 +48,6 @@ class ValueWithError:
 
 @dataclass(frozen=True)
 class RefinementStats:
-    """Глобальные статистики рефайнмента по Ритвельду.
-
-    Attributes:
-        Rwp:  Взвешенный профильный R-фактор, %.
-        Rp:   Профильный R-фактор, %.
-        Rexp: Ожидаемый R-фактор, %.
-        GOF:  Goodness of fit (Rwp / Rexp).
-    """
-
     Rwp: ValueWithError | None = None
     Rp: ValueWithError | None = None
     Rexp: ValueWithError | None = None
@@ -81,18 +56,6 @@ class RefinementStats:
 
 @dataclass(frozen=True)
 class PhaseParams:
-    """Параметры кристаллической фазы из рефайнмента.
-
-    Attributes:
-        RBragg:            R-фактор Брэгга, %.
-        a:                 Параметр ячейки *a*, Å.
-        b:                 Параметр ячейки *b*, Å.
-        c:                 Параметр ячейки *c*, Å.
-        Volume:            Объём ячейки, Å³.
-        Weight_Percentage: Массовая доля фазы, %.
-        SpaceGroup:        Пространственная группа (символ Германа–Могена).
-    """
-
     RBragg: ValueWithError | None = None
     a: ValueWithError | None = None
     b: ValueWithError | None = None
@@ -103,16 +66,6 @@ class PhaseParams:
 
 
 class BraggAngles(NamedTuple):
-    """Набор углов Брэгга одной фазы.
-
-    Attributes:
-        angles:     Массив положений рефлексов (2θ, градусы).
-        assignment: Отображаемое имя фазы (LaTeX).
-        color:      RGB-кортеж или строка цвета.
-        hkl:        Индексы Миллера (``nan`` если неизвестны).
-        phase_id:   Идентификатор фазы из файла экспорта.
-    """
-
     angles: np.ndarray
     assignment: str
     color: tuple | str
@@ -121,18 +74,6 @@ class BraggAngles(NamedTuple):
 
 
 class XRDData(NamedTuple):
-    """Полный набор данных одного диффрактограмма.
-
-    Attributes:
-        x:            Углы 2θ, градусы; форма ``(N,)``.
-        i_obs:        Наблюдаемая интенсивность; форма ``(N,)``.
-        i_calc:       Рассчитанная интенсивность; форма ``(N,)``.
-        i_bkg:        Фон; форма ``(N,)``.
-        bragg_series: Список серий отметок Брэгга (по одной на фазу).
-        stats:        Глобальные статистики или ``None``.
-        phase_params: Словарь ``{phase_id: PhaseParams}`` или ``None``.
-    """
-
     x: np.ndarray
     i_obs: np.ndarray
     i_calc: np.ndarray
@@ -140,3 +81,40 @@ class XRDData(NamedTuple):
     bragg_series: list[BraggAngles]
     stats: RefinementStats | None = None
     phase_params: dict[str, PhaseParams] | None = None
+
+
+@dataclass
+class PhaseStyle:
+    """Имя и цвет одной фазы в легенде.
+
+    Args:
+        label: Отображаемое имя (поддерживает LaTeX).
+               ``None`` → идентификатор из файла.
+        color: Цвет маркеров и строки легенды.
+               ``None`` → автоматически из цветового цикла.
+
+    Examples:
+        >>> PhaseStyle(label=r'Gd$_2$O$_3$', color='steelblue')
+        >>> PhaseStyle(label=r'Gd(OH)$_3$')   # цвет автоматический
+    """
+
+    label: str | None = None
+    color: tuple | str | None = None
+
+
+@dataclass
+class ProfileColors:
+    """Цвета трёх кривых диффрактограмма.
+
+    Args:
+        obs:  Цвет точек наблюдаемого профиля.
+        calc: Цвет линии рассчитанного профиля.
+        diff: Цвет разностной кривой.
+
+    Examples:
+        >>> ProfileColors(obs='navy', calc='crimson', diff='dimgray')
+    """
+
+    obs: str = 'black'
+    calc: str = 'red'
+    diff: str = 'gray'

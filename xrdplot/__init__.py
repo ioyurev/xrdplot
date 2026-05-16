@@ -1,54 +1,36 @@
 """
 xrdplot — визуализация XRD-данных (рефайнмент по Ритвельду).
 
-Быстрый старт::
+Весь публичный API доступен напрямую через модуль::
 
-    from xrdplot import build_figure, DiffractogramConfig, PlotSettings
-    from xrdplot import PhaseStyle, ProfileColors, AxisLabels, LABELS_RU
-    import matplotlib.pyplot as plt
-    import numpy as np
+    import xrdplot
 
-    fig = build_figure(
+    fig = xrdplot.build_figure(
         diffractograms=[
-            DiffractogramConfig(
-                file='sample.txt',
-                pretty_names={
-                    'Gd2O3': PhaseStyle(label=r'Gd$_2$O$_3$', color='steelblue'),
-                },
-            ),
+            xrdplot.Diffractogram('sample.txt'),
         ],
-        settings=PlotSettings(
-            labels=LABELS_RU,
-            yscale=lambda y: y / 1000,
-        ),
+        settings=xrdplot.Settings(),
     )
-    plt.show()
 """
-from .models import ValueWithError, RefinementStats, PhaseParams, BraggAngles, XRDData
-from .styles import AxisLabels, ProfileColors, PhaseStyle
+from .models import (
+    ValueWithError,
+    RefinementStats,
+    PhaseParams,
+    BraggAngles,
+    XRDData,
+    PhaseStyle,
+    ProfileColors,
+)
 from .parser import parse_xrd_file
 from .plot import Plot, LayoutParams
-from .render import (
-    DiffractogramConfig,
-    PlotSettings,
-    build_figure,
-    LABELS_EN,
-    LABELS_RU,
-)
+from .render import Diffractogram, Settings, build_figure
 
 __all__ = [
-    # модели
     'ValueWithError', 'RefinementStats', 'PhaseParams', 'BraggAngles', 'XRDData',
-    # стили
-    'AxisLabels', 'ProfileColors', 'PhaseStyle',
-    # парсер
+    'PhaseStyle', 'ProfileColors',
     'parse_xrd_file',
-    # рисование
     'Plot', 'LayoutParams',
-    # сборка фигуры
-    'DiffractogramConfig', 'PlotSettings', 'build_figure',
-    # готовые наборы подписей
-    'LABELS_EN', 'LABELS_RU',
+    'Diffractogram', 'Settings', 'build_figure',
 ]
 
-__version__ = '0.2.0'
+__version__ = '0.3.0'
