@@ -9,7 +9,6 @@ xrdplot
 
    quickstart
    api/models
-   api/styles
    api/parser
    api/plot
    api/render
