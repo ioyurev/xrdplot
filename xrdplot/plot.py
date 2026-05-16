@@ -9,7 +9,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 
-from .models import ProfileColors, XRDData
+from .models import XRDData
 
 
 class LayoutParams(NamedTuple):
@@ -123,7 +123,9 @@ class Plot:
 
     def draw_xrd(
         self,
-        colors: ProfileColors | None = None,
+        color_obs: str = 'red',
+        color_calc: str = 'black',
+        color_diff: str = 'gray',
         show_diff: bool = False,
         show_bragg: bool = False,
         marker_size: float = 4.0,
@@ -132,23 +134,24 @@ class Plot:
         """Рисует профили, разностную кривую и отметки Брэгга.
 
         Args:
-            colors:         Цвета obs/calc/diff. ``None`` → defaults.
+            color_obs:      Цвет точек наблюдаемого профиля.
+            color_calc:     Цвет линии рассчитанного профиля.
+            color_diff:     Цвет разностной кривой.
             show_diff:      Рисовать разностную кривую.
             show_bragg:     Рисовать отметки рефлексов.
             marker_size:    Размер маркеров scatter (пункты²).
             calc_linewidth: Толщина линии рассчитанного профиля.
         """
-        c = colors or ProfileColors()
         layout = self.calculate_layout(show_diff=show_diff, show_bragg=show_bragg)
 
         self.ax.scatter(
             self.xrd_data.x, self.i_obs,
-            s=marker_size, color=c.obs,
+            s=marker_size, color=color_obs,
             edgecolors='none', zorder=3, label='_nolegend_',
         )
         self.ax.plot(
             self.xrd_data.x, self.i_calc,
-            color=c.calc, linewidth=calc_linewidth,
+            color=color_calc, linewidth=calc_linewidth,
             zorder=4, label='_nolegend_',
         )
 
@@ -156,7 +159,7 @@ class Plot:
             diff = self.i_obs - self.i_calc
             self.ax.plot(
                 self.xrd_data.x, diff + layout.diff_baseline_offset,
-                color=c.diff, linewidth=0.6, alpha=0.7, zorder=2,
+                color=color_diff, linewidth=0.6, alpha=0.7, zorder=2,
             )
 
         if show_bragg and self.xrd_data.bragg_series:

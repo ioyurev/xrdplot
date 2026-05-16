@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
@@ -14,7 +14,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
-from .models import PhaseStyle, ProfileColors, XRDData
+from .models import XRDData
 from .parser import parse_xrd_file
 from .plot import Plot
 
@@ -25,8 +25,9 @@ class Diffractogram:
 
     Args:
         file:         Путь к файлу экспорта.
-        pretty_names: Словарь ``{phase_id: PhaseStyle}`` —
-                      переопределение имени и/или цвета фазы.
+        pretty_names: Словарь ``{phase_id: label}`` — человекочитаемые
+                      имена фаз для легенды (поддерживают LaTeX).
+                      Ключи — идентификаторы из секции ``[PEAKS]`` файла.
         title:        Подпись панели. ``None`` → без подписи.
 
     Examples:
@@ -35,17 +36,14 @@ class Diffractogram:
             xrdplot.Diffractogram(
                 file='sample.txt',
                 pretty_names={
-                    'Gd2O3': xrdplot.PhaseStyle(
-                        label=r'Gd$_2$O$_3$',
-                        color='steelblue',
-                    ),
+                    'Gd2O3': r'Gd$_2$O$_3$: Yb$^{3+}$, Er$^{3+}$',
                 },
                 title='After annealing',
             )
     """
 
     file: str | Path
-    pretty_names: dict[str, PhaseStyle] | None = None
+    pretty_names: dict[str, str] | None = None
     title: str | None = None
 
 
@@ -60,14 +58,16 @@ class Settings:
         show_diff:          Отображать разностную кривую.
         show_rb:            Добавлять R_B в легенду фаз.
         show_rwp:           ``'legend'``, ``'text'`` или ``False``.
-        show_weight:        Показывать ли массовую долю фазы в легенде.
+        show_weight:        Показывать массовую долю фаз в легенде.
         legend_no_overlap:  Расширять ylim, чтобы легенда не
                             перекрывала данные.
         legend_transparent: Прозрачный фон легенды.
         xlabel:             Подпись оси X.
         ylabel:             Подпись оси Y.
         panel_letters:      Строка символов для меток панелей.
-        colors:             Цвета obs/calc/diff.
+        color_obs:          Цвет точек наблюдаемого профиля.
+        color_calc:         Цвет линии рассчитанного профиля.
+        color_diff:         Цвет разностной кривой.
         xlim:               Диапазон 2θ, градусы.
         ncols:              Число колонок (при n > 1).
         panel_size:         Размер одной панели (ш × в), дюймы.
@@ -82,10 +82,10 @@ class Settings:
                                 yscale=np.sqrt
                                 yscale=np.log10
 
-        marker_size:        Размер маркеров (пункты²).
-        calc_linewidth:     Толщина линии calc.
-        legend_loc:         Позиция легенды.
-        show_panel_labels:  Буквенные метки панелей.
+        marker_size:        Размер маркеров наблюдаемого профиля (пункты²).
+        calc_linewidth:     Толщина линии рассчитанного профиля.
+        legend_loc:         Позиция легенды (строки matplotlib).
+        show_panel_labels:  Буквенные метки панелей: (a), (b), …
     """
 
     subtract_bkg: bool = False
@@ -100,7 +100,9 @@ class Settings:
     xlabel: str = r'2$\theta$, degrees'
     ylabel: str = '$I$, cts'
     panel_letters: str = 'abcdefghijklmnopqrstuvwxyz'
-    colors: ProfileColors = field(default_factory=ProfileColors)
+    color_obs: str = 'red'
+    color_calc: str = 'black'
+    color_diff: str = 'gray'
     xlim: tuple[float, float] = (15.0, 60.0)
     ncols: int = 2
     panel_size: tuple[float, float] = (3.5, 3.5)
@@ -143,8 +145,7 @@ def _print_info(cfg: Diffractogram, data: XRDData) -> None:
     if data.phase_params:
         print('Phases:')
         for pid, p in data.phase_params.items():
-            style = (cfg.pretty_names or {}).get(pid, PhaseStyle())
-            raw_label = style.label if style.label is not None else pid
+            raw_label = (cfg.pretty_names or {}).get(pid, pid)
             plain = (
                 raw_label.replace('$', '').replace('_', '')
                          .replace('^', '').replace('{', '').replace('}', '')
@@ -213,7 +214,9 @@ def build_figure(
             show_rb=settings.show_rb,
         )
         plotter.draw_xrd(
-            colors=settings.colors,
+            color_obs=settings.color_obs,
+            color_calc=settings.color_calc,
+            color_diff=settings.color_diff,
             show_diff=settings.show_diff,
             show_bragg=settings.show_bragg,
             marker_size=settings.marker_size,

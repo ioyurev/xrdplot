@@ -12,7 +12,6 @@ from .colors import color_for, next_color, reset as reset_colors
 from .models import (
     BraggAngles,
     PhaseParams,
-    PhaseStyle,
     RefinementStats,
     ValueWithError,
     XRDData,
@@ -50,31 +49,10 @@ def _parse_value(raw: str) -> ValueWithError | None:
 
 def parse_xrd_file(
     filepath: Path | str,
-    pretty_names: dict[str, PhaseStyle] | None = None,
+    pretty_names: dict[str, str] | None = None,
     color_registry: dict[str, tuple | str] | None = None,
     show_weight: bool = True,
 ) -> XRDData:
-    """Читает файл экспорта и возвращает :class:`~xrdplot.models.XRDData`.
-
-    Args:
-        filepath:      Путь к файлу (кодировка ANSI).
-        pretty_names:  Словарь ``{phase_id: PhaseStyle}`` — переопределение
-                       имени и/или цвета фазы. Ключи совпадают с полем
-                       ``Assignment`` в секции ``[PEAKS]`` файла.
-        color_registry: Общий изменяемый словарь ``{phase_id: color}``.
-                        Передайте один экземпляр для нескольких файлов,
-                        чтобы одинаковые фазы получили одинаковые цвета.
-                        ``None`` → цветовой цикл сбрасывается.
-        show_weight:   Глобальный дефолт — показывать ли массовую долю.
-                       Переопределяется полем ``PhaseStyle.show_weight``.
-
-    Returns:
-        Заполненный :class:`~xrdplot.models.XRDData`.
-
-    Raises:
-        FileNotFoundError: Файл не найден.
-        UnicodeDecodeError: Файл не является ANSI-текстом.
-    """
     filepath = Path(filepath)
     lines = filepath.read_text(encoding='ansi').split('\n')
 
@@ -106,17 +84,17 @@ def parse_xrd_file(
                 continue
             kv: dict[str, ValueWithError] = {}
             for key in ('RBragg', 'a', 'b', 'c', 'Volume', 'Weight_Percentage'):
-                p = _parse_value(row.get(key, "").strip())
+                p = _parse_value(row.get(key, '').strip())
                 if p is not None:
                     kv[key] = p
             phase_params[name] = PhaseParams(
-                RBragg=kv.get("RBragg"),
-                a=kv.get("a"),
-                b=kv.get("b"),
-                c=kv.get("c"),
-                Volume=kv.get("Volume"),
-                Weight_Percentage=kv.get("Weight_Percentage"),
-                SpaceGroup=row.get("SpaceGroup", "").strip() or None,
+                RBragg=kv.get('RBragg'),
+                a=kv.get('a'),
+                b=kv.get('b'),
+                c=kv.get('c'),
+                Volume=kv.get('Volume'),
+                Weight_Percentage=kv.get('Weight_Percentage'),
+                SpaceGroup=row.get('SpaceGroup', '').strip() or None,
             )
 
     # ── точки данных ──────────────────────────────────────────────────────
@@ -164,25 +142,18 @@ def parse_xrd_file(
 
     bragg_series: list[BraggAngles] = []
     for phase_id, angles in peaks_by_phase.items():
-        style = (pretty_names or {}).get(phase_id, PhaseStyle())
+        label = (pretty_names or {}).get(phase_id, phase_id)
 
-        label = style.label if style.label is not None else phase_id
-
-        # show_weight: PhaseStyle перекрывает глобальный параметр
-        effective_show_weight = style.show_weight if style.show_weight is not None else show_weight
-        if effective_show_weight:
+        if show_weight:
             weight = (phase_params.get(phase_id) or PhaseParams()).Weight_Percentage
             if weight is not None:
                 label = rf'{label} $-$ {weight.to_compact()}%'
 
-        if style.color is not None:
-            color: tuple | str = style.color
-            if color_registry is not None:
-                color_registry[phase_id] = color
-        elif color_registry is not None:
-            color = color_for(phase_id, color_registry)
-        else:
-            color = next_color()
+        color = (
+            color_for(phase_id, color_registry)
+            if color_registry is not None
+            else next_color()
+        )
 
         bragg_series.append(BraggAngles(
             angles=np.array(angles),
