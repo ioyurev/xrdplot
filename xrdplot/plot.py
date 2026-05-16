@@ -15,7 +15,7 @@ from .models import XRDData
 class LayoutParams(NamedTuple):
     max_height: float
     depth_below: float
-    diff_baseline_offset: float
+    data_baseline: float   # вертикальный сдвиг obs+calc над diff
     bragg_top_start: float
 
 
@@ -56,6 +56,9 @@ class Plot:
         self.i_obs = obs
         self.i_calc = calc
 
+        # diff всегда в исходных единицах, без дополнительного сдвига
+        self.i_diff = obs - calc
+
         span = float(np.max(obs) - np.min(obs))
         self.gap = 0.05 * span
         self.tick_height = 0.04 * span
@@ -66,23 +69,49 @@ class Plot:
         show_diff: bool = False,
         show_bragg: bool = False,
     ) -> LayoutParams:
-        main_min = float(np.min(np.minimum(self.i_obs, self.i_calc)))
-        main_max = float(np.max(np.maximum(self.i_obs, self.i_calc)))
-        bottom = main_min
+        """Вычисляет вертикальные границы всех элементов.
 
-        diff_offset = 0.0
+        Компоновка снизу вверх:
+
+        1. Отметки Брэгга (самый низ).
+        2. Разностная кривая diff, отрисованная вдоль y = 0 —
+           занимает диапазон [diff_min, diff_max].
+        3. Зазор ``gap`` между верхом diff и низом obs/calc.
+        4. Профили obs/calc, сдвинутые вверх на ``data_baseline``.
+        """
+        diff = self.i_diff
+        diff_min = float(np.min(diff)) if show_diff else 0.0
+        diff_max = float(np.max(diff)) if show_diff else 0.0
+
+        # obs/calc сдвигаем так, чтобы их минимум = diff_max + gap
+        obs_calc_min = float(np.min(np.minimum(self.i_obs, self.i_calc)))
         if show_diff:
-            diff = self.i_obs - self.i_calc
-            diff_offset = main_min - self.gap - float(np.max(diff))
-            bottom = diff_offset + float(np.min(diff))
+            data_baseline = diff_max + self.gap - obs_calc_min
+        else:
+            data_baseline = 0.0
 
+        obs_calc_max = float(np.max(np.maximum(self.i_obs, self.i_calc)))
+        top = obs_calc_max + data_baseline
+
+        # нижняя граница: diff или просто obs_calc_min
+        if show_diff:
+            bottom = diff_min
+        else:
+            bottom = obs_calc_min
+
+        # отметки Брэгга располагаются ниже текущего дна
         bragg_top = 0.0
         if show_bragg and self.xrd_data.bragg_series:
             bragg_top = bottom - self.gap
             n = len(self.xrd_data.bragg_series)
             bottom = bragg_top - n * self.tick_height - (n - 1) * self.tick_row_gap
 
-        return LayoutParams(main_max, bottom, diff_offset, bragg_top)
+        return LayoutParams(
+            max_height=top,
+            depth_below=bottom,
+            data_baseline=data_baseline,
+            bragg_top_start=bragg_top,
+        )
 
     def draw_xrd(
         self,
@@ -91,29 +120,32 @@ class Plot:
         color_diff: str = 'gray',
         show_diff: bool = False,
         show_bragg: bool = False,
-        marker_size: float = 4.0,
-        calc_linewidth: float = 0.8,
+        marker_size: float = 3.0,
+        calc_linewidth: float = 1.5,
     ) -> None:
         layout = self.calculate_layout(show_diff=show_diff, show_bragg=show_bragg)
+        b = layout.data_baseline
 
+        # diff вдоль y = 0
+        if show_diff:
+            self.ax.plot(
+                self.xrd_data.x, self.i_diff,
+                color=color_diff, linewidth=0.6, alpha=0.7, zorder=2,
+            )
+
+        # obs и calc подняты на data_baseline
         self.ax.scatter(
-            self.xrd_data.x, self.i_obs,
+            self.xrd_data.x, self.i_obs + b,
             s=marker_size, color=color_obs,
             edgecolors='none', zorder=3, label='_nolegend_',
         )
         self.ax.plot(
-            self.xrd_data.x, self.i_calc,
+            self.xrd_data.x, self.i_calc + b,
             color=color_calc, linewidth=calc_linewidth,
             zorder=4, label='_nolegend_',
         )
 
-        if show_diff:
-            diff = self.i_obs - self.i_calc
-            self.ax.plot(
-                self.xrd_data.x, diff + layout.diff_baseline_offset,
-                color=color_diff, linewidth=0.6, alpha=0.7, zorder=2,
-            )
-
+        # отметки Брэгга
         if show_bragg and self.xrd_data.bragg_series:
             top = layout.bragg_top_start
             step = self.tick_height + self.tick_row_gap
@@ -162,16 +194,6 @@ class Plot:
         legend_alignment: str = 'left',
         **kwargs,
     ) -> None:
-        """Цветная легенда фаз без маркеров.
-
-        Args:
-            loc:               Позиция легенды.
-            show_rwp:          Добавить строку R_wp в конец.
-            transparent:       Прозрачный фон легенды.
-            legend_alignment:  Выравнивание текста: ``'left'``,
-                               ``'center'`` или ``'right'``.
-            **kwargs:          Передаются в ``Axes.legend()``.
-        """
         handles: list[Line2D] = []
         for series in self.xrd_data.bragg_series:
             label = series.assignment

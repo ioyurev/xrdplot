@@ -95,7 +95,7 @@ class Settings:
     show_weight: bool = True
     legend_no_overlap: bool = True
     legend_transparent: bool = True
-    legend_alignment: Literal['left', 'center', 'right'] = 'left'
+    legend_alignment: Literal['left', 'center', 'right'] = 'right'
     xlabel: str = r'2$\theta$, degrees'
     ylabel: str = '$I$, cts'
     panel_letters: str = 'abcdefghijklmnopqrstuvwxyz'
@@ -108,8 +108,8 @@ class Settings:
     figsize: tuple[float, float] | None = None
     dpi: int = 300
     yscale: Callable[[np.ndarray], np.ndarray] | None = None
-    marker_size: float = 4.0
-    calc_linewidth: float = 1.0
+    marker_size: float = 3.0
+    calc_linewidth: float = 1.5
     legend_loc: str = 'best'
     show_panel_labels: bool = True
 
