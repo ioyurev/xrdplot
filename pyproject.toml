@@ -23,6 +23,9 @@ xrdplot-gui = "xrdplot.gui.app:main"
 where = ["."]
 include = ["xrdplot*"]
 
+[tool.setuptools.package-data]
+xrdplot = ["py.typed"]
+
 [dependency-groups]
 dev = [
     "furo>=2025.12.19",
