@@ -52,7 +52,19 @@ def parse_xrd_file(
     pretty_names: dict[str, str] | None = None,
     color_registry: dict[str, tuple | str] | None = None,
     show_weight: bool = True,
+    phase_order: list[str] | None = None,
 ) -> XRDData:
+    """Читает файл экспорта и возвращает :class:`~xrdplot.models.XRDData`.
+
+    Args:
+        filepath:      Путь к файлу (кодировка ANSI).
+        pretty_names:  Словарь ``{phase_id: label}``.
+        color_registry: Общий реестр цветов фаз.
+        show_weight:   Показывать массовую долю в метке фазы.
+        phase_order:   Canonical порядок phase_id для сортировки
+                       ``bragg_series``. Фазы, отсутствующие в списке,
+                       добавляются в конец в порядке появления в файле.
+    """
     filepath = Path(filepath)
     lines = filepath.read_text(encoding='ansi').split('\n')
 
@@ -84,7 +96,7 @@ def parse_xrd_file(
                 continue
             kv: dict[str, ValueWithError] = {}
             for key in ('RBragg', 'a', 'b', 'c', 'Volume', 'Weight_Percentage'):
-                p = _parse_value(row.get(key, '').strip())
+                p = _parse_value(row.get(key, "").strip())
                 if p is not None:
                     kv[key] = p
             phase_params[name] = PhaseParams(
@@ -94,7 +106,7 @@ def parse_xrd_file(
                 c=kv.get('c'),
                 Volume=kv.get('Volume'),
                 Weight_Percentage=kv.get('Weight_Percentage'),
-                SpaceGroup=row.get('SpaceGroup', '').strip() or None,
+                SpaceGroup=row.get('SpaceGroup', "").strip() or None,
             )
 
     # ── точки данных ──────────────────────────────────────────────────────
@@ -136,12 +148,23 @@ def parse_xrd_file(
                 except ValueError as exc:
                     logger.debug('Bad peak line: %s — %s', line.strip(), exc)
 
+    # ── сортировка фаз по canonical order ────────────────────────────────
+    if phase_order:
+        order_index = {pid: i for i, pid in enumerate(phase_order)}
+        sorted_phases = sorted(
+            peaks_by_phase.keys(),
+            key=lambda pid: (order_index.get(pid, len(phase_order)), pid),
+        )
+    else:
+        sorted_phases = list(peaks_by_phase.keys())
+
     # ── BraggAngles ───────────────────────────────────────────────────────
     if color_registry is None:
         reset_colors()
 
     bragg_series: list[BraggAngles] = []
-    for phase_id, angles in peaks_by_phase.items():
+    for phase_id in sorted_phases:
+        angles = peaks_by_phase[phase_id]
         label = (pretty_names or {}).get(phase_id, phase_id)
 
         if show_weight:

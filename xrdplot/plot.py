@@ -1,5 +1,5 @@
 """
-Класс :class:`Plot` — вся matplotlib-логика одного диффрактограмма.
+Класс Plot — вся matplotlib-логика одного диффрактограмма.
 """
 from __future__ import annotations
 
@@ -13,15 +13,6 @@ from .models import XRDData
 
 
 class LayoutParams(NamedTuple):
-    """Геометрические параметры вертикальной раскладки панели.
-
-    Attributes:
-        max_height:           Максимум данных.
-        depth_below:          Минимум с учётом diff и Брэгга.
-        diff_baseline_offset: Вертикальный сдвиг разностной кривой.
-        bragg_top_start:      Y верха первой строки отметок Брэгга.
-    """
-
     max_height: float
     depth_below: float
     diff_baseline_offset: float
@@ -29,21 +20,6 @@ class LayoutParams(NamedTuple):
 
 
 class Plot:
-    """Обёртка над ``Axes`` для рисования диффрактограмма Ритвельда.
-
-    Args:
-        ax:                  Оси matplotlib.
-        xrd_data:            Данные диффрактограмма.
-        normalize:           Нормировать на максимум наблюдаемого профиля.
-        subtract_background: Вычитать фон.
-        yscale:              Функция преобразования оси Y, применяется к
-                             obs и calc после нормировки/вычитания.
-                             Например: ``lambda y: y / 1000``,
-                             ``np.sqrt``, ``np.log10``.
-                             ``None`` — без преобразования.
-        show_rb:             Добавлять R_B в легенду фаз.
-    """
-
     def __init__(
         self,
         ax: Axes,
@@ -85,22 +61,11 @@ class Plot:
         self.tick_height = 0.04 * span
         self.tick_row_gap = 0.2 * self.tick_height
 
-    # ── геометрия ────────────────────────────────────────────────────────
-
     def calculate_layout(
         self,
         show_diff: bool = False,
         show_bragg: bool = False,
     ) -> LayoutParams:
-        """Вычисляет вертикальные границы всех элементов.
-
-        Args:
-            show_diff:  Учитывать место под разностную кривую.
-            show_bragg: Учитывать место под отметки Брэгга.
-
-        Returns:
-            :class:`LayoutParams` с границами для автомасштаба.
-        """
         main_min = float(np.min(np.minimum(self.i_obs, self.i_calc)))
         main_max = float(np.max(np.maximum(self.i_obs, self.i_calc)))
         bottom = main_min
@@ -119,8 +84,6 @@ class Plot:
 
         return LayoutParams(main_max, bottom, diff_offset, bragg_top)
 
-    # ── рисование ────────────────────────────────────────────────────────
-
     def draw_xrd(
         self,
         color_obs: str = 'red',
@@ -131,17 +94,6 @@ class Plot:
         marker_size: float = 4.0,
         calc_linewidth: float = 0.8,
     ) -> None:
-        """Рисует профили, разностную кривую и отметки Брэгга.
-
-        Args:
-            color_obs:      Цвет точек наблюдаемого профиля.
-            color_calc:     Цвет линии рассчитанного профиля.
-            color_diff:     Цвет разностной кривой.
-            show_diff:      Рисовать разностную кривую.
-            show_bragg:     Рисовать отметки рефлексов.
-            marker_size:    Размер маркеров scatter (пункты²).
-            calc_linewidth: Толщина линии рассчитанного профиля.
-        """
         layout = self.calculate_layout(show_diff=show_diff, show_bragg=show_bragg)
 
         self.ax.scatter(
@@ -177,12 +129,6 @@ class Plot:
                 top -= step
 
     def autoscale_y(self, show_diff: bool = False, show_bragg: bool = False) -> None:
-        """Устанавливает ``ylim`` с 5%-м отступом.
-
-        Args:
-            show_diff:  Учитывать место под разностную кривую.
-            show_bragg: Учитывать место под отметки Брэгга.
-        """
         layout = self.calculate_layout(show_diff=show_diff, show_bragg=show_bragg)
         span = layout.max_height - layout.depth_below
         margin = span * 0.05
@@ -192,12 +138,6 @@ class Plot:
         )
 
     def draw_labels(self, title: str | None = None, show_rwp: bool = True) -> None:
-        """Текстовая вставка с заголовком и/или R_wp.
-
-        Args:
-            title:    Текст заголовка. ``None`` → не добавлять.
-            show_rwp: Добавить строку с R_wp.
-        """
         lines: list[str] = []
         if title:
             lines.append(title)
@@ -219,17 +159,18 @@ class Plot:
         loc: str = 'upper right',
         show_rwp: bool = False,
         transparent: bool = True,
+        legend_alignment: str = 'left',
         **kwargs,
     ) -> None:
-        """Цветная легенда фаз.
-
-        Цвет текста каждой строки совпадает с цветом маркеров Брэгга.
+        """Цветная легенда фаз без маркеров.
 
         Args:
-            loc:         Позиция легенды.
-            show_rwp:    Добавить строку R_wp в конец.
-            transparent: Прозрачный фон легенды.
-            **kwargs:    Передаются в ``Axes.legend()``.
+            loc:               Позиция легенды.
+            show_rwp:          Добавить строку R_wp в конец.
+            transparent:       Прозрачный фон легенды.
+            legend_alignment:  Выравнивание текста: ``'left'``,
+                               ``'center'`` или ``'right'``.
+            **kwargs:          Передаются в ``Axes.legend()``.
         """
         handles: list[Line2D] = []
         for series in self.xrd_data.bragg_series:
@@ -260,6 +201,7 @@ class Plot:
             edgecolor='none',
             handlelength=0,
             handletextpad=0,
+            alignment=legend_alignment,
             **kwargs,
         )
         n = len(self.xrd_data.bragg_series)
@@ -267,11 +209,6 @@ class Plot:
             text.set_color(handle.get_color())
 
     def make_room_for_legend(self, gap: float = 0.01) -> None:
-        """Расширяет ``ylim`` вниз, чтобы легенда не перекрывала данные.
-
-        Args:
-            gap: Минимальный зазор под легендой в единицах осей.
-        """
         legend = self.ax.get_legend()
         if legend is None:
             return

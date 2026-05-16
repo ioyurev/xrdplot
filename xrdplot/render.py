@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Literal
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
@@ -27,8 +27,6 @@ class Diffractogram:
         file:         Путь к файлу экспорта.
         pretty_names: Словарь ``{phase_id: label}`` — человекочитаемые
                       имена фаз для легенды (поддерживают LaTeX).
-                      Ключи — идентификаторы из секции ``[PEAKS]`` файла.
-        title:        Подпись панели. ``None`` → без подписи.
 
     Examples:
         ::
@@ -38,13 +36,11 @@ class Diffractogram:
                 pretty_names={
                     'Gd2O3': r'Gd$_2$O$_3$: Yb$^{3+}$, Er$^{3+}$',
                 },
-                title='After annealing',
             )
     """
 
     file: str | Path
     pretty_names: dict[str, str] | None = None
-    title: str | None = None
 
 
 @dataclass
@@ -62,6 +58,8 @@ class Settings:
         legend_no_overlap:  Расширять ylim, чтобы легенда не
                             перекрывала данные.
         legend_transparent: Прозрачный фон легенды.
+        legend_alignment:   Выравнивание текста в легенде:
+                            ``'left'``, ``'center'`` или ``'right'``.
         xlabel:             Подпись оси X.
         ylabel:             Подпись оси Y.
         panel_letters:      Строка символов для меток панелей.
@@ -97,6 +95,7 @@ class Settings:
     show_weight: bool = True
     legend_no_overlap: bool = True
     legend_transparent: bool = True
+    legend_alignment: Literal['left', 'center', 'right'] = 'left'
     xlabel: str = r'2$\theta$, degrees'
     ylabel: str = '$I$, cts'
     panel_letters: str = 'abcdefghijklmnopqrstuvwxyz'
@@ -113,6 +112,20 @@ class Settings:
     calc_linewidth: float = 1.0
     legend_loc: str = 'best'
     show_panel_labels: bool = True
+
+
+def _collect_phase_order(diffractograms: list[Diffractogram]) -> list[str]:
+    """Собирает единый порядок phase_id по всем pretty_names.
+
+    Фазы регистрируются в порядке первого появления среди всех
+    конфигов. Фазы без pretty_names не попадают в canonical order
+    и будут добавлены в конец при парсинге каждого файла.
+    """
+    seen: dict[str, None] = {}  # dict как ordered set
+    for cfg in diffractograms:
+        for pid in (cfg.pretty_names or {}):
+            seen.setdefault(pid, None)
+    return list(seen.keys())
 
 
 def _make_axes(fig: Figure, n: int, ncols: int) -> list[Axes]:
@@ -135,14 +148,18 @@ def _make_axes(fig: Figure, n: int, ncols: int) -> list[Axes]:
     return axes
 
 
-def _print_info(cfg: Diffractogram, data: XRDData) -> None:
+def _print_info(
+    cfg: Diffractogram,
+    data: XRDData,
+    show_weight: bool,
+) -> None:
     print(f'--- {Path(cfg.file).name} ---')
     if data.stats:
         s = data.stats
         print('Stats:')
         for nm, v in (('Rexp', s.Rexp), ('Rp', s.Rp), ('Rwp', s.Rwp), ('GOF', s.GOF)):
             print(f'  {nm} = {v.value:.1f}' if v else f'  {nm} = —')
-    if data.phase_params:
+    if data.phase_params and show_weight:
         print('Phases:')
         for pid, p in data.phase_params.items():
             raw_label = (cfg.pretty_names or {}).get(pid, pid)
@@ -191,7 +208,10 @@ def build_figure(
         fig = plt.figure(figsize=figsize, dpi=settings.dpi)
         axes = _make_axes(fig=fig, n=n, ncols=ncols)
 
+    # Единый порядок фаз и реестр цветов для всех панелей
+    phase_order = _collect_phase_order(diffractograms)
     color_registry: dict[str, tuple | str] = {}
+
     last_row_start = (nrows - 1) * ncols
     incomplete = n > 1 and n % ncols != 0
     penultimate_start = last_row_start - ncols
@@ -202,8 +222,9 @@ def build_figure(
             pretty_names=cfg.pretty_names,
             color_registry=color_registry,
             show_weight=settings.show_weight,
+            phase_order=phase_order,
         )
-        _print_info(cfg, data)
+        _print_info(cfg, data, show_weight=settings.show_weight)
 
         plotter = Plot(
             ax=ax,
@@ -232,6 +253,7 @@ def build_figure(
                 loc=settings.legend_loc,
                 show_rwp=(settings.show_rwp == 'legend'),
                 transparent=settings.legend_transparent,
+                legend_alignment=settings.legend_alignment,
             )
             if settings.legend_no_overlap:
                 plotter.make_room_for_legend()
@@ -245,9 +267,6 @@ def build_figure(
                 0.02, 0.98, f'({settings.panel_letters[i]})',
                 transform=ax.transAxes, va='top', ha='left', fontsize=16,
             )
-
-        if cfg.title is not None:
-            ax.set_title(cfg.title, loc='left', fontsize=8, pad=3)
 
         in_last = i >= last_row_start
         in_penult = incomplete and penultimate_start <= i < last_row_start
