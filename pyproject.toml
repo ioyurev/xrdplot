@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xrdplot"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "matplotlib>=3.10.9",
+    "numpy>=2.4.5",
+]
+
+[project.optional-dependencies]
+gui = ["PyQt6>=6.6"]
+dev = ["pytest", "mypy", "ruff"]
+
+# Точка входа для будущего GUI-приложения
+[project.scripts]
+xrdplot-gui = "xrdplot.gui.app:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["xrdplot*"]
+
+[dependency-groups]
+dev = [
+    "furo>=2025.12.19",
+    "sphinx>=9.0.4",
+    "sphinx-autodoc-typehints>=3.6.1",
+]
