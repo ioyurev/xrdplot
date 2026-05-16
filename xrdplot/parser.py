@@ -12,10 +12,10 @@ from .colors import color_for, next_color, reset as reset_colors
 from .models import (
     BraggAngles,
     PhaseParams,
+    PhaseStyle,
     RefinementStats,
     ValueWithError,
     XRDData,
-    PhaseStyle,
 )
 
 logger = logging.getLogger(__name__)
@@ -52,6 +52,7 @@ def parse_xrd_file(
     filepath: Path | str,
     pretty_names: dict[str, PhaseStyle] | None = None,
     color_registry: dict[str, tuple | str] | None = None,
+    show_weight: bool = True,
 ) -> XRDData:
     """Читает файл экспорта и возвращает :class:`~xrdplot.models.XRDData`.
 
@@ -64,6 +65,8 @@ def parse_xrd_file(
                         Передайте один экземпляр для нескольких файлов,
                         чтобы одинаковые фазы получили одинаковые цвета.
                         ``None`` → цветовой цикл сбрасывается.
+        show_weight:   Глобальный дефолт — показывать ли массовую долю.
+                       Переопределяется полем ``PhaseStyle.show_weight``.
 
     Returns:
         Заполненный :class:`~xrdplot.models.XRDData`.
@@ -107,13 +110,13 @@ def parse_xrd_file(
                 if p is not None:
                     kv[key] = p
             phase_params[name] = PhaseParams(
-                RBragg=kv.get('RBragg'),
-                a=kv.get('a'),
-                b=kv.get('b'),
-                c=kv.get('c'),
-                Volume=kv.get('Volume'),
-                Weight_Percentage=kv.get('Weight_Percentage'),
-                SpaceGroup=row.get('SpaceGroup', "").strip() or None,
+                RBragg=kv.get("RBragg"),
+                a=kv.get("a"),
+                b=kv.get("b"),
+                c=kv.get("c"),
+                Volume=kv.get("Volume"),
+                Weight_Percentage=kv.get("Weight_Percentage"),
+                SpaceGroup=row.get("SpaceGroup", "").strip() or None,
             )
 
     # ── точки данных ──────────────────────────────────────────────────────
@@ -163,15 +166,15 @@ def parse_xrd_file(
     for phase_id, angles in peaks_by_phase.items():
         style = (pretty_names or {}).get(phase_id, PhaseStyle())
 
-        # Имя: явное > из файла
         label = style.label if style.label is not None else phase_id
 
-        # Дописываем массовую долю, если есть
-        weight = (phase_params.get(phase_id) or PhaseParams()).Weight_Percentage
-        if weight is not None:
-            label = rf'{label} $-$ {weight.to_compact()}%'
+        # show_weight: PhaseStyle перекрывает глобальный параметр
+        effective_show_weight = style.show_weight if style.show_weight is not None else show_weight
+        if effective_show_weight:
+            weight = (phase_params.get(phase_id) or PhaseParams()).Weight_Percentage
+            if weight is not None:
+                label = rf'{label} $-$ {weight.to_compact()}%'
 
-        # Цвет: явный в PhaseStyle > реестр > цикл
         if style.color is not None:
             color: tuple | str = style.color
             if color_registry is not None:

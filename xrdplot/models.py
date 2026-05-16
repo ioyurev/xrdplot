@@ -88,18 +88,21 @@ class PhaseStyle:
     """Имя и цвет одной фазы в легенде.
 
     Args:
-        label: Отображаемое имя (поддерживает LaTeX).
-               ``None`` → идентификатор из файла.
-        color: Цвет маркеров и строки легенды.
-               ``None`` → автоматически из цветового цикла.
+        label:          Отображаемое имя (поддерживает LaTeX).
+                        ``None`` → идентификатор из файла.
+        color:          Цвет маркеров и строки легенды.
+                        ``None`` → автоматически из цветового цикла.
+        show_weight:    Показывать массовую долю в легенде.
+                        ``None`` → использовать глобальную настройку.
 
     Examples:
         >>> PhaseStyle(label=r'Gd$_2$O$_3$', color='steelblue')
-        >>> PhaseStyle(label=r'Gd(OH)$_3$')   # цвет автоматический
+        >>> PhaseStyle(label=r'Gd(OH)$_3$', show_weight=False)
     """
 
     label: str | None = None
     color: tuple | str | None = None
+    show_weight: bool | None = None
 
 
 @dataclass

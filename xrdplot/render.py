@@ -60,6 +60,7 @@ class Settings:
         show_diff:          Отображать разностную кривую.
         show_rb:            Добавлять R_B в легенду фаз.
         show_rwp:           ``'legend'``, ``'text'`` или ``False``.
+        show_weight:        Показывать ли массовую долю фазы в легенде.
         legend_no_overlap:  Расширять ylim, чтобы легенда не
                             перекрывала данные.
         legend_transparent: Прозрачный фон легенды.
@@ -93,6 +94,7 @@ class Settings:
     show_diff: bool = True
     show_rb: bool = False
     show_rwp: str | bool = 'legend'
+    show_weight: bool = True
     legend_no_overlap: bool = True
     legend_transparent: bool = True
     xlabel: str = r'2$\theta$, degrees'
@@ -198,6 +200,7 @@ def build_figure(
             Path(cfg.file),
             pretty_names=cfg.pretty_names,
             color_registry=color_registry,
+            show_weight=settings.show_weight,
         )
         _print_info(cfg, data)
 

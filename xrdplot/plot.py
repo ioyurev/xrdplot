@@ -236,7 +236,7 @@ class Plot:
                 if p and p.RBragg is not None:
                     label = rf'{label} ($R_B={p.RBragg.value:.2f}\%$)'
             handles.append(
-                Line2D([0], [0], color=series.color, linewidth=1.5, label=label)
+                Line2D([0], [0], color=series.color, linewidth=0, label=label)
             )
 
         if show_rwp and self.xrd_data.stats and self.xrd_data.stats.Rwp:
@@ -250,11 +250,13 @@ class Plot:
             return
 
         legend = self.ax.legend(
-            handles=handles, loc=loc,
+            handles=handles,
+            loc=loc,
             frameon=True,
             framealpha=0.0 if transparent else 0.8,
             edgecolor='none',
-            handlelength=1.5,
+            handlelength=0,
+            handletextpad=0,
             **kwargs,
         )
         n = len(self.xrd_data.bragg_series)
