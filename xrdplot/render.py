@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, TYPE_CHECKING
+from typing import Callable
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt

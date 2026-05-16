@@ -15,8 +15,8 @@ from .models import (
     RefinementStats,
     ValueWithError,
     XRDData,
+    PhaseStyle,
 )
-from .styles import PhaseStyle
 
 logger = logging.getLogger(__name__)
 

@@ -9,8 +9,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 
-from .models import XRDData
-from .styles import ProfileColors
+from .models import ProfileColors, XRDData
 
 
 class LayoutParams(NamedTuple):
