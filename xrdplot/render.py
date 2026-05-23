@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,6 +18,8 @@ from matplotlib.figure import Figure
 from .models import BraggAngles, XRDData
 from .parser import parse_xrd_file
 from .plot import Plot
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -84,6 +87,9 @@ class Settings:
         calc_linewidth:     Толщина линии рассчитанного профиля.
         legend_loc:         Позиция легенды (строки matplotlib).
         show_panel_labels:  Буквенные метки панелей: (a), (b), …
+        save_table:         Включить автоматическую генерацию сводной таблицы параметров образцов (по умолчанию True).
+        table_md_path:      Путь для сохранения таблицы Markdown (.md). Если не задан, сохраняется во временную директорию ОС.
+        table_fig_prefix:   Префикс номера рисунка в таблице (например, "1" для "Fig. 1a").
     """
 
     subtract_bkg: bool = False
@@ -118,6 +124,9 @@ class Settings:
     calc_linewidth: float = 1.5
     legend_loc: str = 'best'
     show_panel_labels: bool = True
+    save_table: bool = True
+    table_md_path: str | Path | None = None
+    table_fig_prefix: str = "1"
 
 
 def _make_axes(fig: Figure, n: int, ncols: int) -> list[Axes]:
@@ -311,5 +320,47 @@ def build_figure(
         y_bot = min(a.get_position().y0 for a in main_axes)
         x, _ = syl.get_position()
         syl.set_position((x, (y_top + y_bot) / 2))
+
+    # Автоматическая генерация и сохранение таблицы параметров
+    if settings.save_table:
+        import subprocess
+        import tempfile
+
+        from .table import generate_parameter_table
+
+        # 1. Задаем путь для промежуточного .md файла во временной директории
+        if settings.table_md_path:
+            md_path = Path(settings.table_md_path)
+        else:
+            temp_dir = Path(tempfile.gettempdir())
+            md_path = temp_dir / f"parameters_table_Fig_{settings.table_fig_prefix}.md"
+
+        try:
+            # 2. Генерируем HTML-таблицу в Markdown-файле
+            generate_parameter_table(
+                diffractograms=diffractograms,
+                settings=settings,
+                fig_prefix=settings.table_fig_prefix,
+                md_path=md_path,
+            )
+
+            # 3. Печатаем полный абсолютный путь до сгенерированного .md файла в терминал
+            print(md_path.resolve())
+
+            # 4. Задаем путь для выходного DOCX в текущей рабочей директории (CWD)
+            docx_path = Path.cwd() / f"parameters_table_Fig_{settings.table_fig_prefix}.docx"
+
+            # 5. Запуск Pandoc для конвертации в docx
+            cmd = ["pandoc", str(md_path), "-o", str(docx_path)]
+            subprocess.run(cmd, check=True, capture_output=True, text=True)
+
+        except subprocess.CalledProcessError as exc:
+            logger.error("Преобразование через Pandoc завершилось ошибкой: %s", exc.stderr)
+        except FileNotFoundError:
+            logger.error(
+                "Утилита 'pandoc' не найдена в системе. Пожалуйста, убедитесь, что Pandoc установлен и добавлен в PATH."
+            )
+        except Exception as exc:
+            logger.error("Не удалось сгенерировать таблицу параметров: %s", exc)
 
     return fig
