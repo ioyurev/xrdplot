@@ -1,0 +1,83 @@
+# Pascal compilation artifacts
+*.ppu
+*.o
+*.compiled
+*.compiled64
+*.compiled32
+*.res
+*.compiled_win32
+*.compiled_win64
+
+# Pascal backup files
+*.~*
+*~
+*.bak
+*.backup
+
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Log files
+*.log
+logs/
+
+# Output files (assuming your scripts generate output)
+output/
+results/
+export_*.txt
+export_*.csv
+export_*.xlsx
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+*.temp
+
+# Windows-specific
+$RECYCLE.BIN/
+Thumbs.db
+desktop.ini
+
+# Project-specific
+XHP/*
+*.pdf
+*.chm
+
+help/*
+diff.diff
+head.diff
