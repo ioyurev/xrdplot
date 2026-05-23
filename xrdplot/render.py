@@ -87,6 +87,7 @@ class Settings:
         calc_linewidth:     Толщина линии рассчитанного профиля.
         legend_loc:         Позиция легенды (строки matplotlib).
         show_panel_labels:  Буквенные метки панелей: (a), (b), …
+        panel_label_position: Положение меток панелей: 'inside' (внутри осей, как изначально) или 'outside' (снаружи над левым верхним углом).
         save_table:         Включить автоматическую генерацию сводной таблицы параметров образцов (по умолчанию True).
         table_md_path:      Путь для сохранения таблицы Markdown (.md). Если не задан, сохраняется во временную директорию ОС.
         table_fig_prefix:   Префикс номера рисунка в таблице (например, "1" для "Fig. 1a").
@@ -124,6 +125,7 @@ class Settings:
     calc_linewidth: float = 1.5
     legend_loc: str = 'best'
     show_panel_labels: bool = True
+    panel_label_position: Literal['inside', 'outside'] = 'inside'
     save_table: bool = True
     table_md_path: str | Path | None = None
     table_fig_prefix: str = "1"
@@ -299,10 +301,23 @@ def build_figure(
         ax.ticklabel_format(axis='y', style='plain')
 
         if settings.show_panel_labels:
-            ax.text(
-                0.02, 0.98, f'({settings.panel_letters[i]})',
-                transform=ax.transAxes, va='top', ha='left', fontsize=16,
-            )
+            if settings.panel_label_position == 'outside':
+                # Размещаем снаружи над верхним левым углом (не перекрывает пики и тики)
+                ax.set_title(
+                    f'({settings.panel_letters[i]})',
+                    loc='left',
+                    fontsize=16,
+                    pad=8,
+                )
+            else:
+                # Изначальный вариант внутри области графика
+                ax.text(
+                    0.02, 0.98, f'({settings.panel_letters[i]})',
+                    transform=ax.transAxes,
+                    va='top',
+                    ha='left',
+                    fontsize=16,
+                )
 
         in_last = i >= last_row_start
         in_penult = incomplete and penultimate_start <= i < last_row_start
