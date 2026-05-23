@@ -159,7 +159,7 @@ def _print_info(
         s = data.stats
         print('Stats:')
         for nm, v in (('Rexp', s.Rexp), ('Rp', s.Rp), ('Rwp', s.Rwp), ('GOF', s.GOF)):
-            print(f'  {nm} = {v.value:.1f}' if v else f'  {nm} = —')
+            print(f'  {nm} = {v}' if v else f'  {nm} = —')
     if data.phase_params and show_weight:
         print('Phases:')
         for pid, p in data.phase_params.items():
@@ -171,12 +171,12 @@ def _print_info(
             suffix = f' - {p.Weight_Percentage.to_compact()}%' if p.Weight_Percentage else ''
             print(f'  {plain}{suffix}:')
             for item in [
-                f'RB = {p.RBragg.value:.1f}%' if p.RBragg else None,
+                f'RB = {p.RBragg}%' if p.RBragg else None,
                 f'SpaceGroup = {p.SpaceGroup}' if p.SpaceGroup else None,
                 f'a = {p.a}' if p.a else None,
                 f'b = {p.b}' if p.b else None,
                 f'c = {p.c}' if p.c else None,
-                f'V = {p.Volume.value:.2f}' if p.Volume else None,
+                f'V = {p.Volume}' if p.Volume else None,
             ]:
                 if item:
                     print(f'    {item}')

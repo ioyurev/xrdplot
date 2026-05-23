@@ -91,19 +91,41 @@ def parse_xrd_file(
             if not name:
                 continue
             kv: dict[str, ValueWithError] = {}
-            for key in ('RBragg', 'a', 'b', 'c', 'Volume', 'Weight_Percentage'):
+            for key in ('RBragg', 'a', 'b', 'c', 'alpha', 'beta', 'gamma', 'Volume', 'Weight_Percentage'):
                 p = _parse_value(row.get(key, "").strip())
                 if p is not None:
                     kv[key] = p
-            phase_params[name] = PhaseParams(
+            
+            params = PhaseParams(
                 RBragg=kv.get('RBragg'),
                 a=kv.get('a'),
                 b=kv.get('b'),
                 c=kv.get('c'),
+                alpha=kv.get('alpha'),
+                beta=kv.get('beta'),
+                gamma=kv.get('gamma'),
                 Volume=kv.get('Volume'),
                 Weight_Percentage=kv.get('Weight_Percentage'),
                 SpaceGroup=row.get('SpaceGroup', "").strip() or None,
             )
+            
+            # Пересчитываем объем по методике IUCr, если есть все параметры
+            refined_vol = params.get_volume_with_error()
+            if refined_vol:
+                params = PhaseParams(
+                    RBragg=params.RBragg,
+                    a=params.a,
+                    b=params.b,
+                    c=params.c,
+                    alpha=params.alpha,
+                    beta=params.beta,
+                    gamma=params.gamma,
+                    Volume=refined_vol,
+                    Weight_Percentage=params.Weight_Percentage,
+                    SpaceGroup=params.SpaceGroup,
+                )
+            
+            phase_params[name] = params
 
     # ── точки данных ──────────────────────────────────────────────────────
     positions, observed, calculated, background = [], [], [], []

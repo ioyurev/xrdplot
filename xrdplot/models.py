@@ -60,9 +60,81 @@ class PhaseParams:
     a: ValueWithError | None = None
     b: ValueWithError | None = None
     c: ValueWithError | None = None
+    alpha: ValueWithError | None = None
+    beta: ValueWithError | None = None
+    gamma: ValueWithError | None = None
     Volume: ValueWithError | None = None
     Weight_Percentage: ValueWithError | None = None
     SpaceGroup: str | None = None
+
+    def get_volume_with_error(self) -> ValueWithError | None:
+        """
+        Рассчитывает погрешность объема, используя pymatgen для определения симметрии
+        и uncertainties для строгого распространения ошибок (аналог методики IUCr).
+        """
+        from pymatgen.symmetry.groups import SpaceGroup
+        from uncertainties import ufloat  # type: ignore
+        import uncertainties.umath as um  # type: ignore
+
+        if not all([self.a, self.b, self.c, self.alpha, self.beta, self.gamma]) or not self.SpaceGroup:
+            return self.Volume
+
+        # Проверка для mypy (уже гарантирована all() выше, но mypy нужен явный cast или check)
+        if self.a is None or self.b is None or self.c is None or \
+           self.alpha is None or self.beta is None or self.gamma is None:
+            return self.Volume
+
+        try:
+            # 1. Определяем кристаллическую систему
+            sg = SpaceGroup(self.SpaceGroup)
+            system = sg.crystal_system.lower()
+        except Exception:
+            # Если группа не распознана, считаем как триклинную (все параметры независимы)
+            system = "triclinic"
+
+        # 2. Создаем независимые переменные с погрешностями (ufloat)
+        # Согласно симметрии, некоторые параметры могут быть связаны
+        ua = ufloat(self.a.value, self.a.error or 0.0)
+        ub = ufloat(self.b.value, self.b.error or 0.0)
+        uc = ufloat(self.c.value, self.c.error or 0.0)
+        
+        uar = um.radians(ufloat(self.alpha.value, self.alpha.error or 0.0))
+        ubr = um.radians(ufloat(self.beta.value, self.beta.error or 0.0))
+        ugr = um.radians(ufloat(self.gamma.value, self.gamma.error or 0.0))
+
+        # Применяем ограничения симметрии
+        if system == "cubic":
+            b_eff, c_eff = ua, ua
+            ar_eff, br_eff, gr_eff = math.radians(90), math.radians(90), math.radians(90)
+        elif system == "tetragonal":
+            b_eff, c_eff = ua, uc
+            ar_eff, br_eff, gr_eff = math.radians(90), math.radians(90), math.radians(90)
+        elif system == "hexagonal" or system == "trigonal":
+            # Для гексагональной b=a, gamma=120
+            b_eff, c_eff = ua, uc
+            ar_eff, br_eff = math.radians(90), math.radians(90)
+            gr_eff = math.radians(120)
+        elif system == "orthorhombic":
+            b_eff, c_eff = ub, uc
+            ar_eff, br_eff, gr_eff = math.radians(90), math.radians(90), math.radians(90)
+        elif system == "monoclinic":
+            # Обычно фиксированы alpha=gamma=90, beta уточняется
+            b_eff, c_eff = ub, uc
+            ar_eff, gr_eff = math.radians(90), math.radians(90)
+            br_eff = ubr
+        else: # triclinic
+            b_eff, c_eff = ub, uc
+            ar_eff, br_eff, gr_eff = uar, ubr, ugr
+
+        # 3. Общая формула объема
+        # V = abc * sqrt(1 - cos^2a - cos^2b - cos^2g + 2*cosa*cosb*cosg)
+        ca, cb, cg = um.cos(ar_eff), um.cos(br_eff), um.cos(gr_eff)
+        term = 1 - ca**2 - cb**2 - cg**2 + 2*ca*cb*cg
+        
+        # Мы используем значение объема из HSP, но погрешность берем из расчета
+        u_vol = ua * b_eff * c_eff * um.sqrt(term)
+        
+        return ValueWithError(self.Volume.value if self.Volume else u_vol.nominal_value, u_vol.std_dev)
 
 
 class BraggAngles(NamedTuple):

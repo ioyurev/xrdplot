@@ -45,6 +45,13 @@ def _format_cell_parameters(p: PhaseParams) -> str:
         if a_val is None or c_val is None or not math.isclose(c_val, a_val, abs_tol=1e-5):
             parts.append(f"c = {p.c.to_compact()}")
 
+    if p.alpha and p.alpha.error and p.alpha.error > 0:
+        parts.append(f"α = {p.alpha.to_compact()}°")
+    if p.beta and p.beta.error and p.beta.error > 0:
+        parts.append(f"β = {p.beta.to_compact()}°")
+    if p.gamma and p.gamma.error and p.gamma.error > 0:
+        parts.append(f"γ = {p.gamma.to_compact()}°")
+
     if p.Volume:
         parts.append(f"V = {p.Volume.to_compact()}")
 
