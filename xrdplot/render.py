@@ -14,7 +14,7 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
-from .models import XRDData
+from .models import BraggAngles, XRDData
 from .parser import parse_xrd_file
 from .plot import Plot
 
@@ -94,6 +94,11 @@ class Settings:
     show_rwp: str | bool = 'legend'
     show_weight: bool = True
     phase_ordering: Literal['global', 'weight'] = 'global'
+    """
+        phase_ordering:     Режим сортировки фаз на панелях:
+                            'global' — одинаковый порядок для всех панелей (на основе первого упоминания);
+                            'weight' — по убыванию массовой доли индивидуально для каждого файла.
+    """
     legend_no_overlap: bool = True
     legend_transparent: bool = True
     legend_alignment: Literal['left', 'center', 'right'] = 'right'
@@ -113,44 +118,6 @@ class Settings:
     calc_linewidth: float = 1.5
     legend_loc: str = 'best'
     show_panel_labels: bool = True
-
-
-def _collect_phase_order(diffractograms: list[Diffractogram]) -> list[str]:
-    """Собирает единый порядок phase_id по всем конфигурациям и файлам.
-
-    Сначала учитываются фазы, явно описанные в pretty_names, затем
-    добираются остальные фазы, обнаруженные в секции [PHASES] файлов.
-    """
-    seen: dict[str, None] = {}  # dict как ordered set
-    for cfg in diffractograms:
-        for pid in (cfg.pretty_names or {}):
-            seen.setdefault(pid, None)
-    for cfg in diffractograms:
-        try:
-            filepath = Path(cfg.file)
-            if filepath.exists():
-                lines = filepath.read_text(encoding='ansi').split('\n')
-                inside = False
-                headers: list[str] = []
-                for line in lines:
-                    s = line.strip()
-                    if s == '[PHASES]':
-                        inside = True
-                        continue
-                    elif s.startswith('[') and s.endswith(']'):
-                        if inside:
-                            break
-                    elif inside and s:
-                        if not headers:
-                            headers = s.split('\t')
-                        else:
-                            row = dict(zip(headers, s.split('\t')))
-                            name = row.get('Title', '').strip()
-                            if name:
-                                seen.setdefault(name, None)
-        except Exception:
-            pass
-    return list(seen.keys())
 
 
 def _make_axes(fig: Figure, n: int, ncols: int) -> list[Axes]:
@@ -233,23 +200,57 @@ def build_figure(
         fig = plt.figure(figsize=figsize, dpi=settings.dpi)
         axes = _make_axes(fig=fig, n=n, ncols=ncols)
 
-    # Единый порядок фаз и реестр цветов для всех панелей
-    phase_order = _collect_phase_order(diffractograms)
+    # 1. Первичный парсинг всех файлов и наполнение реестра цветов
     color_registry: dict[str, tuple | str] = {}
+    parsed_runs: list[tuple[Diffractogram, XRDData]] = []
 
-    last_row_start = (nrows - 1) * ncols
-    incomplete = n > 1 and n % ncols != 0
-    penultimate_start = last_row_start - ncols
-
-    for i, (ax, cfg) in enumerate(zip(axes, diffractograms)):
+    for cfg in diffractograms:
         data = parse_xrd_file(
             Path(cfg.file),
             pretty_names=cfg.pretty_names,
             color_registry=color_registry,
             show_weight=settings.show_weight,
-            phase_order=phase_order,
-            phase_ordering=settings.phase_ordering,
         )
+        parsed_runs.append((cfg, data))
+
+    # 2. Определение глобального порядка фаз для режима 'global'
+    # Строится строго по порядку их первого физического появления в файлах (сверху вниз)
+    global_phase_order: list[str] = []
+    seen_phases: set[str] = set()
+    for _, data in parsed_runs:
+        for series in data.bragg_series:
+            if series.phase_id not in seen_phases:
+                seen_phases.add(series.phase_id)
+                global_phase_order.append(series.phase_id)
+
+    # 3. Применение выбранного режима сортировки к каждой панели
+    final_runs: list[tuple[Diffractogram, XRDData]] = []
+    for cfg, data in parsed_runs:
+        if settings.phase_ordering == 'weight':
+            def get_weight(series: BraggAngles) -> float:
+                pid = series.phase_id
+                params = (data.phase_params or {}).get(pid)
+                if params and params.Weight_Percentage is not None:
+                    return params.Weight_Percentage.value
+                return -1.0
+            sorted_series = sorted(data.bragg_series, key=get_weight, reverse=True)
+        else:  # settings.phase_ordering == 'global'
+            order_index = {pid: idx for idx, pid in enumerate(global_phase_order)}
+            sorted_series = sorted(
+                data.bragg_series,
+                key=lambda series: order_index.get(series.phase_id, len(global_phase_order)),
+            )
+
+        # Обновляем XRDData с отсортированным списком BraggAngles
+        updated_data = data._replace(bragg_series=sorted_series)
+        final_runs.append((cfg, updated_data))
+
+    # 4. Отрисовка панелей
+    last_row_start = (nrows - 1) * ncols
+    incomplete = n > 1 and n % ncols != 0
+    penultimate_start = last_row_start - ncols
+
+    for i, (ax, (cfg, data)) in enumerate(zip(axes, final_runs)):
         _print_info(cfg, data, show_weight=settings.show_weight)
 
         plotter = Plot(

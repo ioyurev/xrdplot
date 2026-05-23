@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Literal
 
 import numpy as np
 
@@ -53,8 +52,6 @@ def parse_xrd_file(
     pretty_names: dict[str, str] | None = None,
     color_registry: dict[str, tuple | str] | None = None,
     show_weight: bool = True,
-    phase_order: list[str] | None = None,
-    phase_ordering: Literal['global', 'weight'] = 'global',
 ) -> XRDData:
     """Читает файл экспорта и возвращает :class:`~xrdplot.models.XRDData`.
 
@@ -63,9 +60,6 @@ def parse_xrd_file(
         pretty_names:  Словарь ``{phase_id: label}``.
         color_registry: Общий реестр цветов фаз.
         show_weight:   Показывать массовую долю в метке фазы.
-        phase_order:   Canonical порядок phase_id для сортировки
-                       ``bragg_series``. Изучается при режиме 'global'.
-        phase_ordering: Режим сортировки фаз ('global' или 'weight').
     """
     filepath = Path(filepath)
     lines = filepath.read_text(encoding='ansi').split('\n')
@@ -150,22 +144,8 @@ def parse_xrd_file(
                 except ValueError as exc:
                     logger.debug('Bad peak line: %s — %s', line.strip(), exc)
 
-    # ── сортировка фаз ───────────────────────────────────────────────────
-    if phase_ordering == 'weight':
-        def get_weight(pid: str) -> float:
-            params = phase_params.get(pid)
-            if params and params.Weight_Percentage is not None:
-                return params.Weight_Percentage.value
-            return -1.0  # Без данных о массе — в самый конец
-        sorted_phases = sorted(peaks_by_phase.keys(), key=get_weight, reverse=True)
-    elif phase_order:
-        order_index = {pid: i for i, pid in enumerate(phase_order)}
-        sorted_phases = sorted(
-            peaks_by_phase.keys(),
-            key=lambda pid: (order_index.get(pid, len(phase_order)), pid),
-        )
-    else:
-        sorted_phases = list(peaks_by_phase.keys())
+    # ── Сортировка по умолчанию (в порядке появления в файле) ────────────
+    sorted_phases = list(peaks_by_phase.keys())
 
     # ── BraggAngles ───────────────────────────────────────────────────────
     if color_registry is None:
