@@ -93,6 +93,7 @@ class Settings:
     show_rb: bool = False
     show_rwp: str | bool = 'legend'
     show_weight: bool = True
+    phase_ordering: Literal['global', 'weight'] = 'global'
     legend_no_overlap: bool = True
     legend_transparent: bool = True
     legend_alignment: Literal['left', 'center', 'right'] = 'right'
@@ -115,16 +116,40 @@ class Settings:
 
 
 def _collect_phase_order(diffractograms: list[Diffractogram]) -> list[str]:
-    """Собирает единый порядок phase_id по всем pretty_names.
+    """Собирает единый порядок phase_id по всем конфигурациям и файлам.
 
-    Фазы регистрируются в порядке первого появления среди всех
-    конфигов. Фазы без pretty_names не попадают в canonical order
-    и будут добавлены в конец при парсинге каждого файла.
+    Сначала учитываются фазы, явно описанные в pretty_names, затем
+    добираются остальные фазы, обнаруженные в секции [PHASES] файлов.
     """
     seen: dict[str, None] = {}  # dict как ordered set
     for cfg in diffractograms:
         for pid in (cfg.pretty_names or {}):
             seen.setdefault(pid, None)
+    for cfg in diffractograms:
+        try:
+            filepath = Path(cfg.file)
+            if filepath.exists():
+                lines = filepath.read_text(encoding='ansi').split('\n')
+                inside = False
+                headers: list[str] = []
+                for line in lines:
+                    s = line.strip()
+                    if s == '[PHASES]':
+                        inside = True
+                        continue
+                    elif s.startswith('[') and s.endswith(']'):
+                        if inside:
+                            break
+                    elif inside and s:
+                        if not headers:
+                            headers = s.split('\t')
+                        else:
+                            row = dict(zip(headers, s.split('\t')))
+                            name = row.get('Title', '').strip()
+                            if name:
+                                seen.setdefault(name, None)
+        except Exception:
+            pass
     return list(seen.keys())
 
 
@@ -223,6 +248,7 @@ def build_figure(
             color_registry=color_registry,
             show_weight=settings.show_weight,
             phase_order=phase_order,
+            phase_ordering=settings.phase_ordering,
         )
         _print_info(cfg, data, show_weight=settings.show_weight)
 
