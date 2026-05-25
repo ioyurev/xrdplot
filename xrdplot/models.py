@@ -29,19 +29,41 @@ class ValueWithError:
             return f"{self.value} ± {self.error}"
 
     def to_compact(self) -> str:
+        """Компактная нотация МКО: 33.4(4), 6.7(7), 3.3(3).
+
+        Погрешность приводится к 1 значащей цифре.
+        Эта цифра помещается в скобки на позиции последней цифры значения.
+        """
         if self.error is None or self.error == 0.0:
             return f"{self.value}"
         try:
+            # 1. Определяем начальную позицию округления
             sig = -int(math.floor(math.log10(abs(self.error))))
+            r_err = round(self.error, sig)
+
+            # 2. Если ошибка округлилась вверх (напр. 0.96 -> 1.0),
+            # сдвигаем позицию, чтобы в скобках осталась одна цифра
+            if r_err > 0:
+                new_sig = -int(math.floor(math.log10(abs(r_err))))
+                if new_sig < sig:
+                    sig = new_sig
+                    r_err = round(self.error, sig)
+
             r_val = round(self.value, sig)
+
             if sig <= 0:
-                s = str(int(r_val))
-                idx = len(s) - 1 + sig
-                if idx >= 0:
-                    return s[:idx] + f"({s[idx]})" + s[idx + 1:]
-                return f"({s})"
-            s = f"{r_val:.{sig}f}"
-            return s[:-1] + f"({s[-1]})"
+                # Погрешность >= 1: оба числа целые
+                # Пример: value=330, error=40, sig=-1
+                #   r_err=40, err_digit=4 → "330(4)"
+                err_digit = int(round(r_err * 10 ** sig))
+                return f"{int(r_val)}({err_digit})"
+            else:
+                # Погрешность < 1: форматируем с sig знаками после точки
+                # Пример: value=33.41, error=0.4, sig=1
+                #   val_str="33.4", err_digit=4 → "33.4(4)"
+                val_str = f"{r_val:.{sig}f}"
+                err_digit = int(round(r_err * 10 ** sig))
+                return f"{val_str}({err_digit})"
         except (ValueError, OverflowError):
             return f"{self.value}"
 

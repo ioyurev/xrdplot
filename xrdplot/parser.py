@@ -47,6 +47,57 @@ def _parse_value(raw: str) -> ValueWithError | None:
         return None
 
 
+def _renormalize_weights(phase_params: dict[str, PhaseParams]) -> dict[str, PhaseParams]:
+    """Перенормирует весовые доли фаз к 100%.
+
+    Если сумма весовых долей заметно отличается от 100%, все значения
+    и их погрешности масштабируются одним коэффициентом ``scale = 100 / sum``.
+    Это гарантирует, что сумма всегда равна 100% и относительные
+    соотношения между фазами сохраняются.
+
+    Args:
+        phase_params: Словарь ``{phase_id: PhaseParams}`` до нормировки.
+
+    Returns:
+        Новый словарь с пересчитанными ``Weight_Percentage``.
+    """
+    weights = {
+        pid: p.Weight_Percentage
+        for pid, p in phase_params.items()
+        if p.Weight_Percentage is not None
+    }
+    if not weights:
+        return phase_params
+
+    total = sum(w.value for w in weights.values())
+    if total == 0.0 or abs(total - 100.0) < 0.05:
+        # Нормировка не нужна
+        return phase_params
+
+    scale = 100.0 / total
+    result: dict[str, PhaseParams] = {}
+    for pid, p in phase_params.items():
+        if p.Weight_Percentage is not None:
+            w = p.Weight_Percentage
+            new_err = w.error * scale if w.error is not None else None
+            new_w = ValueWithError(w.value * scale, new_err)
+            result[pid] = PhaseParams(
+                RBragg=p.RBragg,
+                a=p.a,
+                b=p.b,
+                c=p.c,
+                alpha=p.alpha,
+                beta=p.beta,
+                gamma=p.gamma,
+                Volume=p.Volume,
+                Weight_Percentage=new_w,
+                SpaceGroup=p.SpaceGroup,
+            )
+        else:
+            result[pid] = p
+    return result
+
+
 def parse_xrd_file(
     filepath: Path | str,
     pretty_names: dict[str, str] | None = None,
@@ -126,6 +177,9 @@ def parse_xrd_file(
                 )
             
             phase_params[name] = params
+
+    # ── перенормировка весовых долей к 100% ───────────────────────────────
+    phase_params = _renormalize_weights(phase_params)
 
     # ── точки данных ──────────────────────────────────────────────────────
     positions, observed, calculated, background = [], [], [], []
