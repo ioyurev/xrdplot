@@ -8,11 +8,9 @@ import math
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .parser import parse_xrd_file
-
 if TYPE_CHECKING:
-    from .models import PhaseParams, RefinementStats
-    from .render import Diffractogram, Settings
+    from xrdplot.models import Diffractogram, PhaseParams, RefinementStats
+    from xrdplot.render import Settings
 
 
 logger = logging.getLogger(__name__)
@@ -95,28 +93,21 @@ def generate_parameter_table(
     md_lines.append("| " + " | ".join(headers) + " |")
     md_lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
 
-    for i, cfg in enumerate(diffractograms):
+    for i, diff in enumerate(diffractograms):
         panel_letter = settings.panel_letters[i]
         fig_no = f"Fig. {fig_prefix}{panel_letter}"
 
-        # Парсим файл для извлечения параметров
-        data = parse_xrd_file(
-            Path(cfg.file),
-            pretty_names=cfg.pretty_names,
-            show_weight=False,
-        )
-
-        if not data.phase_params:
+        if not diff.phases:
             continue
 
-        phases_list = list(data.phase_params.items())
-        stats_str = _format_stats(data.stats)
+        stats_str = _format_stats(diff.stats)
 
-        for idx, (phase_id, p) in enumerate(phases_list):
-            phase_name = (cfg.pretty_names or {}).get(phase_id, phase_id)
-            weight_str = p.Weight_Percentage.to_compact() if p.Weight_Percentage else ""
-            sg_str = p.SpaceGroup or "N/A"
-            cell_str = _format_cell_parameters(p)
+        for idx, phase in enumerate(diff.phases):
+            phase_name = phase.pretty_name or phase.phase_id
+            p = phase.params
+            weight_str = p.Weight_Percentage.to_compact() if (p and p.Weight_Percentage) else ""
+            sg_str = (p.SpaceGroup if p else None) or "N/A"
+            cell_str = _format_cell_parameters(p) if p else ""
 
             # Выводим Fig. no и статистику только для первой фазы панели
             fig_cell = fig_no if idx == 0 else ""

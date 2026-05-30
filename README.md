@@ -28,21 +28,21 @@ uv pip install -e ".[gui]"
 
 ```python
 import matplotlib.pyplot as plt
-from xrdplot import build_figure, DiffractogramConfig, PlotSettings
+from xrdplot import build_figure, parse_hsp_export, Settings
 
 # Настройки отображения
-settings = PlotSettings(
-    lang='ru',
+settings = Settings(
     xlim=(10.0, 90.0),
-    yscale_1000=True,
+    yscale=lambda y: y / 1000,
+    ylabel='$I$ ×10$^3$, cts',
     show_diff=True,
     show_bragg=True
 )
 
-# Список файлов для отрисовки
+# Загрузка и парсинг файлов экспорта HighScore Plus
 diffractograms = [
-    DiffractogramConfig(file='sample_1.txt', title='Образец A'),
-    DiffractogramConfig(file='sample_2.txt', title='Образец B'),
+    parse_hsp_export('sample_1.txt', title='Образец A'),
+    parse_hsp_export('sample_2.txt', title='Образец B'),
 ]
 
 # Сборка фигуры

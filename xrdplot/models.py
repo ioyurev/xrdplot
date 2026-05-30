@@ -4,8 +4,8 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from typing import NamedTuple
+from dataclasses import dataclass, field
+
 
 import numpy as np
 
@@ -159,19 +159,22 @@ class PhaseParams:
         return ValueWithError(self.Volume.value if self.Volume else u_vol.nominal_value, u_vol.std_dev)
 
 
-class BraggAngles(NamedTuple):
+@dataclass
+class Phase:
+    phase_id: str
     angles: np.ndarray
-    assignment: str
-    color: tuple | str
-    hkl: np.ndarray
-    phase_id: str = ""
+    pretty_name: str | None = None
+    color: tuple | str | None = None
+    params: PhaseParams | None = None
 
 
-class XRDData(NamedTuple):
+@dataclass
+class Diffractogram:
     x: np.ndarray
     i_obs: np.ndarray
     i_calc: np.ndarray
-    i_bkg: np.ndarray
-    bragg_series: list[BraggAngles]
+    i_bkg: np.ndarray | None = None
+    phases: list[Phase] = field(default_factory=list)
     stats: RefinementStats | None = None
-    phase_params: dict[str, PhaseParams] | None = None
+    title: str | None = None
+

@@ -3,17 +3,19 @@ import matplotlib.pyplot as plt
 
 fig = xrdplot.build_figure(
     diffractograms=[
-        xrdplot.Diffractogram(
-            file='Gd_OH_3_ErYbTm_20250225_123927_XRD_Export.txt',
+        xrdplot.parse_hsp_export(
+            'Gd_OH_3_ErYbTm_20250225_123927_XRD_Export.txt',
             pretty_names={
                 'Gd(OH)3': r'Gd(OH)$_3$: Yb$^{3+}$, Er$^{3+}$, Tm$^{3+}$',
             },
+            title='Образец A'
         ),
-        xrdplot.Diffractogram(
-            file='Gd2O3_ErYbTm_20250225_112152_XRD_Export.txt',
+        xrdplot.parse_hsp_export(
+            'Gd2O3_ErYbTm_20250225_112152_XRD_Export.txt',
             pretty_names={
                 'Gd2O3': r'Gd$_2$O$_3$: Yb$^{3+}$, Er$^{3+}$, Tm$^{3+}$',
             },
+            title='Образец B'
         ),
     ],
     settings=xrdplot.Settings(

@@ -8,13 +8,12 @@ from pathlib import Path
 
 import numpy as np
 
-from .colors import color_for, next_color, reset as reset_colors
-from .models import (
-    BraggAngles,
+from xrdplot.models import (
+    Diffractogram,
+    Phase,
     PhaseParams,
     RefinementStats,
     ValueWithError,
-    XRDData,
 )
 
 logger = logging.getLogger(__name__)
@@ -98,19 +97,17 @@ def _renormalize_weights(phase_params: dict[str, PhaseParams]) -> dict[str, Phas
     return result
 
 
-def parse_xrd_file(
+def parse_hsp_export(
     filepath: Path | str,
     pretty_names: dict[str, str] | None = None,
-    color_registry: dict[str, tuple | str] | None = None,
-    show_weight: bool = True,
-) -> XRDData:
-    """Читает файл экспорта и возвращает :class:`~xrdplot.models.XRDData`.
+    title: str | None = None,
+) -> Diffractogram:
+    """Читает файл экспорта HighScore Plus и возвращает :class:`~xrdplot.models.Diffractogram`.
 
     Args:
         filepath:      Путь к файлу (кодировка ANSI).
         pretty_names:  Словарь ``{phase_id: label}``.
-        color_registry: Общий реестр цветов фаз.
-        show_weight:   Показывать массовую долю в метке фазы.
+        title:         Заголовок панели на графике.
     """
     filepath = Path(filepath)
     lines = filepath.read_text(encoding='ansi').split('\n')
@@ -223,43 +220,30 @@ def parse_xrd_file(
     # ── Сортировка по умолчанию (в порядке появления в файле) ────────────
     sorted_phases = list(peaks_by_phase.keys())
 
-    # ── BraggAngles ───────────────────────────────────────────────────────
-    if color_registry is None:
-        reset_colors()
-
-    bragg_series: list[BraggAngles] = []
+    # ── Phases ────────────────────────────────────────────────────────────
+    phases: list[Phase] = []
     for phase_id in sorted_phases:
         angles = peaks_by_phase[phase_id]
-        label = (pretty_names or {}).get(phase_id, phase_id)
+        pretty_name = (pretty_names or {}).get(phase_id, phase_id)
+        p_params = phase_params.get(phase_id)
 
-        if show_weight:
-            weight = (phase_params.get(phase_id) or PhaseParams()).Weight_Percentage
-            if weight is not None:
-                label = rf'{label} $-$ {weight.to_compact()}%'
-
-        color = (
-            color_for(phase_id, color_registry)
-            if color_registry is not None
-            else next_color()
-        )
-
-        bragg_series.append(BraggAngles(
-            angles=np.array(angles),
-            assignment=label,
-            color=color,
-            hkl=np.full(len(angles), np.nan),
+        phases.append(Phase(
             phase_id=phase_id,
+            angles=np.array(angles),
+            pretty_name=pretty_name,
+            color=None,
+            params=p_params,
         ))
 
     if not positions:
         logger.warning('No data points in %s', filepath)
 
-    return XRDData(
+    return Diffractogram(
         x=np.array(positions),
         i_obs=np.array(observed),
         i_calc=np.array(calculated),
         i_bkg=np.array(background),
-        bragg_series=bragg_series,
+        phases=phases,
         stats=stats,
-        phase_params=phase_params,
+        title=title,
     )

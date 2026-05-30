@@ -3,13 +3,16 @@
 """
 from __future__ import annotations
 
+import logging
 from typing import Callable, NamedTuple
 
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 
-from .models import XRDData
+from xrdplot.models import Diffractogram
+
+logger = logging.getLogger(__name__)
 
 
 class LayoutParams(NamedTuple):
@@ -23,23 +26,34 @@ class Plot:
     def __init__(
         self,
         ax: Axes,
-        xrd_data: XRDData,
+        diffractogram: Diffractogram,
         normalize: bool = False,
         subtract_background: bool = False,
         yscale: Callable[[np.ndarray], np.ndarray] | None = None,
+        show_weight: bool = True,
         show_rb: bool = False,
     ) -> None:
         self.ax = ax
-        self.xrd_data = xrd_data
+        self.diffractogram = diffractogram
+        self.show_weight = show_weight
         self.show_rb = show_rb
 
-        obs = xrd_data.i_obs.copy().astype(float)
-        calc = xrd_data.i_calc.copy().astype(float)
-        bkg = xrd_data.i_bkg.copy().astype(float)
+        obs = diffractogram.i_obs.copy().astype(float)
+        calc = diffractogram.i_calc.copy().astype(float)
+        if diffractogram.i_bkg is not None:
+            bkg = diffractogram.i_bkg.copy().astype(float)
+        else:
+            bkg = np.zeros_like(obs)
 
         if subtract_background:
-            obs -= bkg
-            calc -= bkg
+            if diffractogram.i_bkg is not None:
+                obs -= bkg
+                calc -= bkg
+            else:
+                logger.warning(
+                    "subtract_background is True, but no background data (i_bkg is None). "
+                    "Skipping subtraction."
+                )
 
         self.scale_factor = 1.0
         if obs.size > 0:
@@ -101,9 +115,9 @@ class Plot:
 
         # отметки Брэгга располагаются ниже текущего дна
         bragg_top = 0.0
-        if show_bragg and self.xrd_data.bragg_series:
+        if show_bragg and self.diffractogram.phases:
             bragg_top = bottom - self.gap
-            n = len(self.xrd_data.bragg_series)
+            n = len(self.diffractogram.phases)
             bottom = bragg_top - n * self.tick_height - (n - 1) * self.tick_row_gap
 
         return LayoutParams(
@@ -129,35 +143,36 @@ class Plot:
         # diff вдоль y = 0
         if show_diff:
             self.ax.plot(
-                self.xrd_data.x, self.i_diff,
+                self.diffractogram.x, self.i_diff,
                 color=color_diff, linewidth=0.6, alpha=0.7, zorder=2,
             )
 
         # obs и calc подняты на data_baseline
         self.ax.scatter(
-            self.xrd_data.x, self.i_obs + b,
+            self.diffractogram.x, self.i_obs + b,
             s=marker_size, color=color_obs,
             edgecolors='none', zorder=3, label='_nolegend_',
         )
         self.ax.plot(
-            self.xrd_data.x, self.i_calc + b,
+            self.diffractogram.x, self.i_calc + b,
             color=color_calc, linewidth=calc_linewidth,
             zorder=4, label='_nolegend_',
         )
 
         # отметки Брэгга
-        if show_bragg and self.xrd_data.bragg_series:
+        if show_bragg and self.diffractogram.phases:
             top = layout.bragg_top_start
             step = self.tick_height + self.tick_row_gap
-            for series in self.xrd_data.bragg_series:
-                self.ax.vlines(
-                    x=series.angles,
-                    ymin=top - self.tick_height,
-                    ymax=top,
-                    colors=series.color,
-                    linewidth=1.0,
-                    zorder=2,
-                )
+            for phase in self.diffractogram.phases:
+                if phase.color is not None:
+                    self.ax.vlines(
+                        x=phase.angles,
+                        ymin=top - self.tick_height,
+                        ymax=top,
+                        colors=phase.color,
+                        linewidth=1.0,
+                        zorder=2,
+                    )
                 top -= step
 
     def autoscale_y(self, show_diff: bool = False, show_bragg: bool = False) -> None:
@@ -173,8 +188,11 @@ class Plot:
         lines: list[str] = []
         if title:
             lines.append(title)
-        if show_rwp and self.xrd_data.stats and self.xrd_data.stats.Rwp:
-            rwp = self.xrd_data.stats.Rwp.value
+        elif self.diffractogram.title:
+            lines.append(self.diffractogram.title)
+
+        if show_rwp and self.diffractogram.stats and self.diffractogram.stats.Rwp:
+            rwp = self.diffractogram.stats.Rwp.value
             if rwp > 0:
                 lines.append(f'$R_{{wp}}={rwp:.2f}\\%$')
         if lines:
@@ -195,18 +213,18 @@ class Plot:
         **kwargs,
     ) -> None:
         handles: list[Line2D] = []
-        for series in self.xrd_data.bragg_series:
-            label = series.assignment
-            if self.show_rb and self.xrd_data.phase_params:
-                p = self.xrd_data.phase_params.get(series.phase_id)
-                if p and p.RBragg is not None:
-                    label = rf'{label} ($R_B={p.RBragg.value:.2f}\%$)'
+        for phase in self.diffractogram.phases:
+            label = phase.pretty_name or phase.phase_id
+            if self.show_weight and phase.params and phase.params.Weight_Percentage is not None:
+                label = rf'{label} $-$ {phase.params.Weight_Percentage.to_compact()}%'
+            if self.show_rb and phase.params and phase.params.RBragg is not None:
+                label = rf'{label} ($R_B={phase.params.RBragg.value:.2f}\%$)'
             handles.append(
-                Line2D([0], [0], color=series.color, linewidth=0, label=label)
+                Line2D([0], [0], color=phase.color, linewidth=0, label=label)
             )
 
-        if show_rwp and self.xrd_data.stats and self.xrd_data.stats.Rwp:
-            rwp = self.xrd_data.stats.Rwp.value
+        if show_rwp and self.diffractogram.stats and self.diffractogram.stats.Rwp:
+            rwp = self.diffractogram.stats.Rwp.value
             if rwp > 0:
                 handles.append(
                     Line2D([0], [0], color='none', label=f'$R_{{wp}}={rwp:.2f}\\%$')
@@ -226,7 +244,7 @@ class Plot:
             alignment=legend_alignment,
             **kwargs,
         )
-        n = len(self.xrd_data.bragg_series)
+        n = len(self.diffractogram.phases)
         for text, handle in zip(legend.get_texts()[:n], handles[:n]):
             text.set_color(handle.get_color())
 

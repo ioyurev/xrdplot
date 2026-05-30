@@ -15,35 +15,11 @@ import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
-from .models import BraggAngles, XRDData
-from .parser import parse_xrd_file
-from .plot import Plot
+from xrdplot.colors import color_for
+from xrdplot.models import Diffractogram, Phase
+from xrdplot.plot import Plot
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass
-class Diffractogram:
-    """Конфигурация одного диффрактограмма на фигуре.
-
-    Args:
-        file:         Путь к файлу экспорта.
-        pretty_names: Словарь ``{phase_id: label}`` — человекочитаемые
-                      имена фаз для легенды (поддерживают LaTeX).
-
-    Examples:
-        ::
-
-            xrdplot.Diffractogram(
-                file='sample.txt',
-                pretty_names={
-                    'Gd2O3': r'Gd$_2$O$_3$: Yb$^{3+}$, Er$^{3+}$',
-                },
-            )
-    """
-
-    file: str | Path
-    pretty_names: dict[str, str] | None = None
 
 
 @dataclass
@@ -152,36 +128,39 @@ def _make_axes(fig: Figure, n: int, ncols: int) -> list[Axes]:
 
 
 def _print_info(
-    cfg: Diffractogram,
-    data: XRDData,
+    diff: Diffractogram,
     show_weight: bool,
 ) -> None:
-    print(f'--- {Path(cfg.file).name} ---')
-    if data.stats:
-        s = data.stats
+    print(f'--- {diff.title or "Diffractogram"} ---')
+    if diff.stats:
+        s = diff.stats
         print('Stats:')
         for nm, v in (('Rexp', s.Rexp), ('Rp', s.Rp), ('Rwp', s.Rwp), ('GOF', s.GOF)):
             print(f'  {nm} = {v}' if v else f'  {nm} = —')
-    if data.phase_params and show_weight:
+    if diff.phases:
         print('Phases:')
-        for pid, p in data.phase_params.items():
-            raw_label = (cfg.pretty_names or {}).get(pid, pid)
+        for phase in diff.phases:
+            raw_label = phase.pretty_name or phase.phase_id
             plain = (
                 raw_label.replace('$', '').replace('_', '')
                          .replace('^', '').replace('{', '').replace('}', '')
             )
-            suffix = f' - {p.Weight_Percentage.to_compact()}%' if p.Weight_Percentage else ''
+            p = phase.params
+            suffix = ''
+            if p and p.Weight_Percentage and show_weight:
+                suffix = f' - {p.Weight_Percentage.to_compact()}%'
             print(f'  {plain}{suffix}:')
-            for item in [
-                f'RB = {p.RBragg}%' if p.RBragg else None,
-                f'SpaceGroup = {p.SpaceGroup}' if p.SpaceGroup else None,
-                f'a = {p.a}' if p.a else None,
-                f'b = {p.b}' if p.b else None,
-                f'c = {p.c}' if p.c else None,
-                f'V = {p.Volume}' if p.Volume else None,
-            ]:
-                if item:
-                    print(f'    {item}')
+            if p:
+                for item in [
+                    f'RB = {p.RBragg}%' if p.RBragg else None,
+                    f'SpaceGroup = {p.SpaceGroup}' if p.SpaceGroup else None,
+                    f'a = {p.a}' if p.a else None,
+                    f'b = {p.b}' if p.b else None,
+                    f'c = {p.c}' if p.c else None,
+                    f'V = {p.Volume}' if p.Volume else None,
+                ]:
+                    if item:
+                        print(f'    {item}')
     print('-' * 40)
 
 
@@ -192,7 +171,7 @@ def build_figure(
     """Создаёт многопанельную фигуру matplotlib.
 
     Args:
-        diffractograms: Список конфигов; порядок = порядок панелей.
+        diffractograms: Список дифрактограмм; порядок = порядок панелей.
         settings:       Глобальные настройки оформления.
 
     Returns:
@@ -211,65 +190,54 @@ def build_figure(
         fig = plt.figure(figsize=figsize, dpi=settings.dpi)
         axes = _make_axes(fig=fig, n=n, ncols=ncols)
 
-    # 1. Первичный парсинг всех файлов и наполнение реестра цветов
+    # 1. Наполнение реестра цветов и сквозная раскраска фаз
     color_registry: dict[str, tuple | str] = {}
-    parsed_runs: list[tuple[Diffractogram, XRDData]] = []
-
-    for cfg in diffractograms:
-        data = parse_xrd_file(
-            Path(cfg.file),
-            pretty_names=cfg.pretty_names,
-            color_registry=color_registry,
-            show_weight=settings.show_weight,
-        )
-        parsed_runs.append((cfg, data))
+    for diff in diffractograms:
+        for phase in diff.phases:
+            if phase.color is None:
+                phase.color = color_for(phase.phase_id, color_registry)
+            else:
+                color_registry[phase.phase_id] = phase.color
 
     # 2. Определение глобального порядка фаз для режима 'global'
-    # Строится строго по порядку их первого физического появления в файлах (сверху вниз)
+    # Строится строго по порядку их первого физического появления на панелях (сверху вниз)
     global_phase_order: list[str] = []
     seen_phases: set[str] = set()
-    for _, data in parsed_runs:
-        for series in data.bragg_series:
-            if series.phase_id not in seen_phases:
-                seen_phases.add(series.phase_id)
-                global_phase_order.append(series.phase_id)
+    for diff in diffractograms:
+        for phase in diff.phases:
+            if phase.phase_id not in seen_phases:
+                seen_phases.add(phase.phase_id)
+                global_phase_order.append(phase.phase_id)
 
-    # 3. Применение выбранного режима сортировки к каждой панели
-    final_runs: list[tuple[Diffractogram, XRDData]] = []
-    for cfg, data in parsed_runs:
-        if settings.phase_ordering == 'weight':
-            def get_weight(series: BraggAngles) -> float:
-                pid = series.phase_id
-                params = (data.phase_params or {}).get(pid)
-                if params and params.Weight_Percentage is not None:
-                    return params.Weight_Percentage.value
-                return -1.0
-            sorted_series = sorted(data.bragg_series, key=get_weight, reverse=True)
-        else:  # settings.phase_ordering == 'global'
-            order_index = {pid: idx for idx, pid in enumerate(global_phase_order)}
-            sorted_series = sorted(
-                data.bragg_series,
-                key=lambda series: order_index.get(series.phase_id, len(global_phase_order)),
-            )
-
-        # Обновляем XRDData с отсортированным списком BraggAngles
-        updated_data = data._replace(bragg_series=sorted_series)
-        final_runs.append((cfg, updated_data))
-
-    # 4. Отрисовка панелей
+    # 3. Применение выбранного режима сортировки и отрисовка панелей
     last_row_start = (nrows - 1) * ncols
     incomplete = n > 1 and n % ncols != 0
     penultimate_start = last_row_start - ncols
 
-    for i, (ax, (cfg, data)) in enumerate(zip(axes, final_runs)):
-        _print_info(cfg, data, show_weight=settings.show_weight)
+    for i, (ax, diff) in enumerate(zip(axes, diffractograms)):
+        # Сортировка фаз на текущей панели
+        if settings.phase_ordering == 'weight':
+            def get_weight(phase: Phase) -> float:
+                if phase.params and phase.params.Weight_Percentage is not None:
+                    return phase.params.Weight_Percentage.value
+                return -1.0
+            diff.phases = sorted(diff.phases, key=get_weight, reverse=True)
+        else:  # settings.phase_ordering == 'global'
+            order_index = {pid: idx for idx, pid in enumerate(global_phase_order)}
+            diff.phases = sorted(
+                diff.phases,
+                key=lambda phase: order_index.get(phase.phase_id, len(global_phase_order)),
+            )
+
+        _print_info(diff, show_weight=settings.show_weight)
 
         plotter = Plot(
             ax=ax,
-            xrd_data=data,
+            diffractogram=diff,
             normalize=settings.normalize,
             subtract_background=settings.subtract_bkg,
             yscale=settings.yscale,
+            show_weight=settings.show_weight,
             show_rb=settings.show_rb,
         )
         plotter.draw_xrd(
@@ -341,7 +309,7 @@ def build_figure(
         import subprocess
         import tempfile
 
-        from .table import generate_parameter_table
+        from xrdplot.table import generate_parameter_table
 
         # 1. Задаем путь для промежуточного .md файла во временной директории
         if settings.table_md_path:

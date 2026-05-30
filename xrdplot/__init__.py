@@ -1,20 +1,20 @@
-from .models import (
+from xrdplot.models import (
     ValueWithError,
     RefinementStats,
     PhaseParams,
-    BraggAngles,
-    XRDData,
+    Phase,
+    Diffractogram,
 )
-from .parser import parse_xrd_file
-from .plot import Plot, LayoutParams
-from .render import Diffractogram, Settings, build_figure
-from .table import generate_parameter_table
+from xrdplot.parser import parse_hsp_export
+from xrdplot.plot import Plot, LayoutParams
+from xrdplot.render import Settings, build_figure
+from xrdplot.table import generate_parameter_table
 
 __all__ = [
-    'ValueWithError', 'RefinementStats', 'PhaseParams', 'BraggAngles', 'XRDData',
-    'parse_xrd_file',
+    'ValueWithError', 'RefinementStats', 'PhaseParams', 'Phase', 'Diffractogram',
+    'parse_hsp_export',
     'Plot', 'LayoutParams',
-    'Diffractogram', 'Settings', 'build_figure',
+    'Settings', 'build_figure',
     'generate_parameter_table',
 ]
 
