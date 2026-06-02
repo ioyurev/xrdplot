@@ -195,9 +195,12 @@ class Plot:
         layout = self.calculate_layout(show_diff=show_diff, show_bragg=show_bragg)
         span = layout.max_height - layout.depth_below
         margin = span * 0.05
+        
+        y_top = layout.max_height + (self.diffractogram.ymax_offset if self.diffractogram.ymax_offset is not None else margin)
+        
         self.ax.set_ylim(
             bottom=layout.depth_below - margin,
-            top=layout.max_height + margin,
+            top=y_top,
         )
 
     def draw_labels(self, title: str | None = None, show_rwp: bool = True) -> None:

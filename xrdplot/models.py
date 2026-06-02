@@ -208,6 +208,7 @@ class Diffractogram:
     title: str | None = None
     inset: InsetSettings | None = None
     legend_fontsize: float | None = None
+    ymax_offset: float | None = None
 
 
 
