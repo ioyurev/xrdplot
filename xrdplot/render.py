@@ -67,6 +67,8 @@ class Settings:
         save_table:         Включить автоматическую генерацию сводной таблицы параметров образцов (по умолчанию True).
         table_md_path:      Путь для сохранения таблицы Markdown (.md). Если не задан, сохраняется во временную директорию ОС.
         table_fig_prefix:   Префикс номера рисунка в таблице (например, "1" для "Fig. 1a").
+        gap_by_last_degrees: Интервал 2θ в конце дифрактограммы для расчета зазора между diff и obs/calc.
+        legend_fontsize:    Глобальный размер шрифта легенды (в пунктах).
     """
 
     subtract_bkg: bool = False
@@ -95,7 +97,7 @@ class Settings:
     ncols: int = 2
     panel_size: tuple[float, float] = (3.5, 3.5)
     figsize: tuple[float, float] | None = None
-    dpi: int = 300
+    dpi: int | None = None
     yscale: Callable[[np.ndarray], np.ndarray] | None = None
     marker_size: float = 3.0
     calc_linewidth: float = 1.5
@@ -105,6 +107,9 @@ class Settings:
     save_table: bool = True
     table_md_path: str | Path | None = None
     table_fig_prefix: str = "1"
+    gap_by_last_degrees: float | None = None
+    legend_fontsize: float | None = None
+
 
 
 def _make_axes(fig: Figure, n: int, ncols: int) -> list[Axes]:
@@ -239,6 +244,7 @@ def build_figure(
             yscale=settings.yscale,
             show_weight=settings.show_weight,
             show_rb=settings.show_rb,
+            gap_by_last_degrees=settings.gap_by_last_degrees,
         )
         plotter.draw_xrd(
             color_obs=settings.color_obs,
@@ -255,14 +261,24 @@ def build_figure(
             plotter.draw_labels()
 
         if settings.show_bragg:
+            # Приоритет отдаем индивидуальной настройке, иначе используем глобальную
+            fontsize = diff.legend_fontsize if diff.legend_fontsize is not None else settings.legend_fontsize
+
+            legend_kwargs = {}
+            if fontsize is not None:
+                legend_kwargs['fontsize'] = fontsize
+
             plotter.draw_phase_legend(
                 loc=settings.legend_loc,
                 show_rwp=(settings.show_rwp == 'legend'),
                 transparent=settings.legend_transparent,
                 legend_alignment=settings.legend_alignment,
+                **legend_kwargs,
             )
             if settings.legend_no_overlap:
                 plotter.make_room_for_legend()
+
+        plotter.draw_inset(settings)
 
         ax.tick_params(axis='both', which='both', direction='in', top=True, right=True)
         ax.set_xlim(*settings.xlim)
@@ -274,8 +290,8 @@ def build_figure(
                 ax.set_title(
                     f'({settings.panel_letters[i]})',
                     loc='left',
-                    fontsize=16,
-                    pad=8,
+                    # fontsize=16,
+                    # pad=8,
                 )
             else:
                 # Изначальный вариант внутри области графика

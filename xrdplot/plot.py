@@ -32,6 +32,7 @@ class Plot:
         yscale: Callable[[np.ndarray], np.ndarray] | None = None,
         show_weight: bool = True,
         show_rb: bool = False,
+        gap_by_last_degrees: float | None = None,
     ) -> None:
         self.ax = ax
         self.diffractogram = diffractogram
@@ -73,7 +74,19 @@ class Plot:
         # diff всегда в исходных единицах, без дополнительного сдвига
         self.i_diff = obs - calc
 
-        span = float(np.max(obs) - np.min(obs))
+        # Расчет span для зазора с возможностью маскирования по последним N градусам
+        if gap_by_last_degrees is not None and obs.size > 0:
+            x_data = diffractogram.x
+            x_max = float(np.max(x_data))
+            mask = x_data >= (x_max - gap_by_last_degrees)
+            if np.any(mask):
+                obs_masked = obs[mask]
+                span = float(np.max(obs_masked) - np.min(obs_masked))
+            else:
+                span = float(np.max(obs) - np.min(obs))
+        else:
+            span = float(np.max(obs) - np.min(obs))
+
         self.gap = 0.05 * span
         self.tick_height = 0.04 * span
         self.tick_row_gap = 0.2 * self.tick_height
@@ -82,6 +95,7 @@ class Plot:
         self,
         show_diff: bool = False,
         show_bragg: bool = False,
+        force_baseline: float | None = None,
     ) -> LayoutParams:
         """Вычисляет вертикальные границы всех элементов.
 
@@ -97,9 +111,10 @@ class Plot:
         diff_min = float(np.min(diff)) if show_diff else 0.0
         diff_max = float(np.max(diff)) if show_diff else 0.0
 
-        # obs/calc сдвигаем так, чтобы их минимум = diff_max + gap
         obs_calc_min = float(np.min(np.minimum(self.i_obs, self.i_calc)))
-        if show_diff:
+        if force_baseline is not None:
+            data_baseline = force_baseline
+        elif show_diff:
             data_baseline = diff_max + self.gap - obs_calc_min
         else:
             data_baseline = 0.0
@@ -107,11 +122,11 @@ class Plot:
         obs_calc_max = float(np.max(np.maximum(self.i_obs, self.i_calc)))
         top = obs_calc_max + data_baseline
 
-        # нижняя граница: diff или просто obs_calc_min
+        # нижняя граница: diff или просто obs_calc_min + data_baseline
         if show_diff:
             bottom = diff_min
         else:
-            bottom = obs_calc_min
+            bottom = obs_calc_min + data_baseline
 
         # отметки Брэгга располагаются ниже текущего дна
         bragg_top = 0.0
@@ -136,8 +151,9 @@ class Plot:
         show_bragg: bool = False,
         marker_size: float = 3.0,
         calc_linewidth: float = 1.5,
+        force_baseline: float | None = None,
     ) -> None:
-        layout = self.calculate_layout(show_diff=show_diff, show_bragg=show_bragg)
+        layout = self.calculate_layout(show_diff=show_diff, show_bragg=show_bragg, force_baseline=force_baseline)
         b = layout.data_baseline
 
         # diff вдоль y = 0
@@ -265,3 +281,115 @@ class Plot:
             return
         y_min, y_max = self.ax.get_ylim()
         self.ax.set_ylim(top=y_min + (y_max - y_min) / available)
+
+    def draw_inset(self, settings: any) -> None:
+        """Отрисовывает увеличенный фрагмент (врезку) во внутренних осях, если он настроен."""
+        inset_config = self.diffractogram.inset
+        if inset_config is None:
+            return
+
+        # 1. Получаем сдвиг baseline основного графика
+        layout_main = self.calculate_layout(
+            show_diff=settings.show_diff,
+            show_bragg=settings.show_bragg
+        )
+        b_main = layout_main.data_baseline
+
+        # Создаем оси врезки
+        ax_inset = self.ax.inset_axes(inset_config.bounds)
+
+        # Рисуем XRD на врезке, повторно используя класс Plot
+        inset_plotter = Plot(
+            ax=ax_inset,
+            diffractogram=self.diffractogram,
+            normalize=settings.normalize,
+            subtract_background=settings.subtract_bkg,
+            yscale=settings.yscale,
+            show_weight=settings.show_weight,
+            show_rb=settings.show_rb,
+            gap_by_last_degrees=settings.gap_by_last_degrees,
+        )
+
+        # Рисуем данные на врезке со сдвигом основного графика
+        inset_plotter.draw_xrd(
+            color_obs=settings.color_obs,
+            color_calc=settings.color_calc,
+            color_diff=settings.color_diff,
+            show_diff=inset_config.show_diff,
+            show_bragg=inset_config.show_bragg,
+            marker_size=settings.marker_size,
+            calc_linewidth=settings.calc_linewidth,
+            force_baseline=b_main,
+        )
+
+        # Настраиваем пределы осей по X
+        x_min, x_max = inset_config.xlim
+        ax_inset.set_xlim(x_min, x_max)
+
+        # Автоматически настраиваем пределы по Y на основе данных в диапазоне x_min <= x <= x_max
+        x_data = self.diffractogram.x
+        mask = (x_data >= x_min) & (x_data <= x_max)
+
+        if np.any(mask):
+            layout_inset = inset_plotter.calculate_layout(
+                show_diff=inset_config.show_diff,
+                show_bragg=inset_config.show_bragg,
+                force_baseline=b_main,
+            )
+            b = layout_inset.data_baseline
+
+            obs_vals = inset_plotter.i_obs[mask] + b
+            calc_vals = inset_plotter.i_calc[mask] + b
+            all_vals = np.concatenate([obs_vals, calc_vals])
+
+            if inset_config.show_diff:
+                diff_vals = inset_plotter.i_diff[mask]
+                all_vals = np.concatenate([all_vals, diff_vals])
+
+            ymin = float(np.min(all_vals))
+            ymax = float(np.max(all_vals))
+            span = ymax - ymin
+            if span == 0:
+                span = 1.0
+            margin = span * 0.05
+
+            # Применяем пользовательский ymax_offset, если он задан
+            y_top = ymax + (inset_config.ymax_offset if inset_config.ymax_offset is not None else margin)
+
+            y_bottom = ymin
+            if inset_config.show_bragg and self.diffractogram.phases:
+                n = len(self.diffractogram.phases)
+                bragg_top = ymin - inset_plotter.gap
+                y_bottom = bragg_top - n * inset_plotter.tick_height - (n - 1) * inset_plotter.tick_row_gap
+
+            ax_inset.set_ylim(bottom=y_bottom - margin, top=y_top)
+        else:
+            inset_plotter.autoscale_y(
+                show_diff=inset_config.show_diff,
+                show_bragg=inset_config.show_bragg
+            )
+
+        # Оформление тиков врезки
+        ax_inset.tick_params(
+            axis='y',
+            which='both',
+            direction='in',
+            right=True,
+            left=inset_config.show_yticks,
+            labelleft=inset_config.show_yticklabels,
+        )
+        ax_inset.tick_params(
+            axis='x',
+            which='both',
+            direction='in',
+            top=True,
+            bottom=inset_config.show_xticks,
+            labelbottom=inset_config.show_xticklabels,
+        )
+        ax_inset.ticklabel_format(axis='y', style='plain')
+
+        # Рисуем линии-индикаторы
+        self.ax.indicate_inset_zoom(ax_inset, edgecolor='black', alpha=0.3)
+
+
+

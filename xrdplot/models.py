@@ -168,6 +168,35 @@ class Phase:
     params: PhaseParams | None = None
 
 
+@dataclass(frozen=True)
+class InsetSettings:
+    """Настройки отображения увеличенного фрагмента (врезки).
+
+    Args:
+        xlim:             Диапазон 2θ (в градусах) для отображения на врезке.
+        bounds:           Координаты и размеры врезки (x0, y0, width, height) 
+                          в относительных единицах осей основного графика (от 0.0 до 1.0).
+                          x0, y0 — положение левого нижнего угла;
+                          width, height — относительные ширина и высота.
+        show_diff:        Флаг отображения разностной кривой на врезке.
+        show_bragg:       Флаг отображения штрихов Брэгга на врезке.
+        show_yticklabels: Флаг отображения числовых подписей по оси Y на врезке.
+        show_xticklabels: Флаг отображения числовых подписей по оси X на врезке.
+        show_yticks:      Флаг отображения делений (тиков) по оси Y на врезке.
+        show_xticks:      Флаг отображения делений (тиков) по оси X на врезке.
+        ymax_offset:      Дополнительный вертикальный зазор над пиками по оси Y на врезке.
+    """
+    xlim: tuple[float, float]
+    bounds: tuple[float, float, float, float] = (0.5, 0.45, 0.45, 0.45)
+    show_diff: bool = False
+    show_bragg: bool = False
+    show_yticklabels: bool = False
+    show_xticklabels: bool = False
+    show_yticks: bool = False
+    show_xticks: bool = False
+    ymax_offset: float | None = None
+
+
 @dataclass
 class Diffractogram:
     x: np.ndarray
@@ -177,4 +206,8 @@ class Diffractogram:
     phases: list[Phase] = field(default_factory=list)
     stats: RefinementStats | None = None
     title: str | None = None
+    inset: InsetSettings | None = None
+    legend_fontsize: float | None = None
+
+
 
