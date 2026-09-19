@@ -3,6 +3,7 @@
 """
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass, field
 
@@ -67,6 +68,24 @@ class ValueWithError:
         except (ValueError, OverflowError):
             return f"{self.value}"
 
+    def to_sig_figs(self, n: int = 2) -> str:
+        """Форматирует значение с n значащими цифрами."""
+        if self.value == 0:
+            return "0"
+        try:
+            mag = math.floor(math.log10(abs(self.value)))
+            decimals = n - 1 - mag
+            if decimals <= 0:
+                val = round(self.value, decimals)
+                return f"{val:.0f}"
+            return f"{self.value:.{decimals}f}"
+        except (ValueError, OverflowError):
+            return f"{self.value}"
+
+    def to_fixed(self, decimals: int = 2) -> str:
+        """Форматирует значение с фиксированным количеством знаков после запятой."""
+        return f"{self.value:.{decimals}f}"
+
 
 @dataclass(frozen=True)
 class RefinementStats:
@@ -74,6 +93,31 @@ class RefinementStats:
     Rp: ValueWithError | None = None
     Rexp: ValueWithError | None = None
     GOF: ValueWithError | None = None
+
+
+@functools.lru_cache(maxsize=256)
+def get_crystal_system(spacegroup_str: str) -> str:
+    """Определяет кристаллическую систему по символу пространственной группы.
+
+    Использует предрассчитанные таблицы pymatgen.SYMM_DATA для мгновенного
+    поиска O(1) без тяжелой инициализации матриц симметрии.
+    """
+    clean_sg = spacegroup_str.strip()
+    try:
+        from pymatgen.symmetry.groups import SYMM_DATA
+        enc = SYMM_DATA.get("space_group_encoding", {})
+        pg_map = SYMM_DATA.get("point_group_crystal_system_map", {})
+        data = enc.get(clean_sg) or enc.get(clean_sg.replace(" ", ""))
+        if data and "point_group" in data and data["point_group"] in pg_map:
+            return str(pg_map[data["point_group"]]).lower()
+    except Exception:
+        pass
+
+    try:
+        from pymatgen.symmetry.groups import SpaceGroup
+        return SpaceGroup(clean_sg).crystal_system.lower()
+    except Exception:
+        return "triclinic"
 
 
 @dataclass(frozen=True)
@@ -87,6 +131,7 @@ class PhaseParams:
     gamma: ValueWithError | None = None
     Volume: ValueWithError | None = None
     Weight_Percentage: ValueWithError | None = None
+    FormulaMass: ValueWithError | None = None
     SpaceGroup: str | None = None
 
     def get_volume_with_error(self) -> ValueWithError | None:
@@ -94,9 +139,9 @@ class PhaseParams:
         Рассчитывает погрешность объема, используя pymatgen для определения симметрии
         и uncertainties для строгого распространения ошибок (аналог методики IUCr).
         """
-        from pymatgen.symmetry.groups import SpaceGroup
         from uncertainties import ufloat  # type: ignore
         import uncertainties.umath as um  # type: ignore
+        import warnings
 
         if not all([self.a, self.b, self.c, self.alpha, self.beta, self.gamma]) or not self.SpaceGroup:
             return self.Volume
@@ -106,57 +151,60 @@ class PhaseParams:
            self.alpha is None or self.beta is None or self.gamma is None:
             return self.Volume
 
-        try:
-            # 1. Определяем кристаллическую систему
-            sg = SpaceGroup(self.SpaceGroup)
-            system = sg.crystal_system.lower()
-        except Exception:
-            # Если группа не распознана, считаем как триклинную (все параметры независимы)
-            system = "triclinic"
+        # 1. Определяем кристаллическую систему
+        system = get_crystal_system(self.SpaceGroup)
 
-        # 2. Создаем независимые переменные с погрешностями (ufloat)
-        # Согласно симметрии, некоторые параметры могут быть связаны
-        ua = ufloat(self.a.value, self.a.error or 0.0)
-        ub = ufloat(self.b.value, self.b.error or 0.0)
-        uc = ufloat(self.c.value, self.c.error or 0.0)
-        
-        uar = um.radians(ufloat(self.alpha.value, self.alpha.error or 0.0))
-        ubr = um.radians(ufloat(self.beta.value, self.beta.error or 0.0))
-        ugr = um.radians(ufloat(self.gamma.value, self.gamma.error or 0.0))
+        with warnings.catch_warnings():
+            # Подавляем предупреждение о std_dev=0 для констант
+            warnings.filterwarnings("ignore", category=UserWarning, message=".*std_dev==0.*")
 
-        # Применяем ограничения симметрии
-        if system == "cubic":
-            b_eff, c_eff = ua, ua
-            ar_eff, br_eff, gr_eff = math.radians(90), math.radians(90), math.radians(90)
-        elif system == "tetragonal":
-            b_eff, c_eff = ua, uc
-            ar_eff, br_eff, gr_eff = math.radians(90), math.radians(90), math.radians(90)
-        elif system == "hexagonal" or system == "trigonal":
-            # Для гексагональной b=a, gamma=120
-            b_eff, c_eff = ua, uc
-            ar_eff, br_eff = math.radians(90), math.radians(90)
-            gr_eff = math.radians(120)
-        elif system == "orthorhombic":
-            b_eff, c_eff = ub, uc
-            ar_eff, br_eff, gr_eff = math.radians(90), math.radians(90), math.radians(90)
-        elif system == "monoclinic":
-            # Обычно фиксированы alpha=gamma=90, beta уточняется
-            b_eff, c_eff = ub, uc
-            ar_eff, gr_eff = math.radians(90), math.radians(90)
-            br_eff = ubr
-        else: # triclinic
-            b_eff, c_eff = ub, uc
-            ar_eff, br_eff, gr_eff = uar, ubr, ugr
+            # 2. Создаем независимые переменные с погрешностями (ufloat)
+            # Согласно симметрии, некоторые параметры могут быть связаны
+            ua = ufloat(self.a.value, self.a.error or 0.0)
+            ub = ufloat(self.b.value, self.b.error or 0.0)
+            uc = ufloat(self.c.value, self.c.error or 0.0)
+            
+            uar = um.radians(ufloat(self.alpha.value, self.alpha.error or 0.0))
+            ubr = um.radians(ufloat(self.beta.value, self.beta.error or 0.0))
+            ugr = um.radians(ufloat(self.gamma.value, self.gamma.error or 0.0))
 
-        # 3. Общая формула объема
-        # V = abc * sqrt(1 - cos^2a - cos^2b - cos^2g + 2*cosa*cosb*cosg)
-        ca, cb, cg = um.cos(ar_eff), um.cos(br_eff), um.cos(gr_eff)
-        term = 1 - ca**2 - cb**2 - cg**2 + 2*ca*cb*cg
-        
-        # Мы используем значение объема из HSP, но погрешность берем из расчета
-        u_vol = ua * b_eff * c_eff * um.sqrt(term)
-        
-        return ValueWithError(self.Volume.value if self.Volume else u_vol.nominal_value, u_vol.std_dev)
+            # Применяем ограничения симметрии
+            if system == "cubic":
+                b_eff, c_eff = ua, ua
+                ar_eff, br_eff, gr_eff = math.radians(90), math.radians(90), math.radians(90)
+            elif system == "tetragonal":
+                b_eff, c_eff = ua, uc
+                ar_eff, br_eff, gr_eff = math.radians(90), math.radians(90), math.radians(90)
+            elif system == "hexagonal" or system == "trigonal":
+                # Для гексагональной b=a, gamma=120
+                b_eff, c_eff = ua, uc
+                ar_eff, br_eff = math.radians(90), math.radians(90)
+                gr_eff = math.radians(120)
+            elif system == "orthorhombic":
+                b_eff, c_eff = ub, uc
+                ar_eff, br_eff, gr_eff = math.radians(90), math.radians(90), math.radians(90)
+            elif system == "monoclinic":
+                # Обычно фиксированы alpha=gamma=90, beta уточняется
+                b_eff, c_eff = ub, uc
+                ar_eff, gr_eff = math.radians(90), math.radians(90)
+                br_eff = ubr
+            else: # triclinic
+                b_eff, c_eff = ub, uc
+                ar_eff, br_eff, gr_eff = uar, ubr, ugr
+
+            # 3. Общая формула объема
+            # V = abc * sqrt(1 - cos^2a - cos^2b - cos^2g + 2*cosa*cosb*cosg)
+            ca, cb, cg = um.cos(ar_eff), um.cos(br_eff), um.cos(gr_eff)
+            term = 1 - ca**2 - cb**2 - cg**2 + 2*ca*cb*cg
+            
+            # Мы используем значение объема из HSP, но погрешность берем из расчета
+            u_vol = ua * b_eff * c_eff * um.sqrt(term)
+            
+            err = u_vol.std_dev
+            if err == 0.0:
+                err = None
+                
+            return ValueWithError(self.Volume.value if self.Volume else u_vol.nominal_value, err)
 
 
 @dataclass
@@ -209,6 +257,65 @@ class Diffractogram:
     inset: InsetSettings | None = None
     legend_fontsize: float | None = None
     ymax_offset: float | None = None
+
+    def calculate_mole_percentages(self) -> dict[str, ValueWithError]:
+        """
+        Рассчитывает мольные проценты фаз на основе весовых процентов и их формульных масс,
+        используя uncertainties для строгого распространения погрешностей.
+        
+        Returns:
+            Словарь {phase_id: ValueWithError} с мольными процентами.
+            Если пересчет невозможен (например, не задана формульная масса хотя бы для одной
+            фазы с весовым процентом), возвращает пустой словарь.
+        """
+        import warnings
+        from uncertainties import ufloat  # type: ignore
+        
+        # Собираем фазы, у которых есть весовой процент
+        target_phases = []
+        for phase in self.phases:
+            if phase.params and phase.params.Weight_Percentage is not None:
+                target_phases.append(phase)
+                
+        if not target_phases:
+            return {}
+            
+        # Проверяем, что у всех этих фаз есть FormulaMass
+        for phase in target_phases:
+            if not phase.params or phase.params.FormulaMass is None:
+                return {}
+                
+        with warnings.catch_warnings():
+            # Подавляем предупреждение о std_dev=0 для формульных масс / весов без погрешности
+            warnings.filterwarnings("ignore", category=UserWarning, message=".*std_dev==0.*")
+
+            # Создаем ufloat переменные для весовых долей и рассчитываем моли
+            u_moles = {}
+            for phase in target_phases:
+                assert phase.params is not None
+                w = phase.params.Weight_Percentage
+                m = phase.params.FormulaMass
+                assert w is not None
+                assert m is not None
+                
+                u_w = ufloat(w.value, w.error or 0.0)
+                u_m = ufloat(m.value, m.error or 0.0)
+                
+                u_moles[phase.phase_id] = u_w / u_m
+                
+            total_moles = sum(u_moles.values())
+            if total_moles.nominal_value == 0.0:
+                return {}
+                
+            result = {}
+            for phase_id, u_mol in u_moles.items():
+                u_pct = (u_mol / total_moles) * 100.0
+                err = u_pct.std_dev
+                if err == 0.0:
+                    err = None
+                result[phase_id] = ValueWithError(u_pct.nominal_value, err)
+                
+            return result
 
 
 

@@ -63,7 +63,7 @@ def _format_stats(stats: RefinementStats | None) -> str:
     parts = []
     for v in (stats.Rwp, stats.Rp, stats.GOF):
         if v is not None:
-            parts.append(f"{v.value:.2f}")
+            parts.append(v.to_sig_figs(2))
     return ", ".join(parts)
 
 
@@ -83,10 +83,14 @@ def generate_parameter_table(
         "Fig. no",
         "Phase",
         "Contents, weight %",
+    ]
+    if settings.show_mole_percentage:
+        headers.append("Contents, mol %")
+    headers.extend([
         "Space Group",
         "Unit cell parameters, and volume, Å/Å³",
         "Rwp, Rp, χ²",
-    ]
+    ])
 
     md_lines = []
     # Шапка таблицы
@@ -101,6 +105,7 @@ def generate_parameter_table(
             continue
 
         stats_str = _format_stats(diff.stats)
+        mole_percentages = diff.calculate_mole_percentages() if settings.show_mole_percentage else {}
 
         for idx, phase in enumerate(diff.phases):
             phase_name = phase.pretty_name or phase.phase_id
@@ -117,10 +122,17 @@ def generate_parameter_table(
                 fig_cell,
                 phase_name,
                 weight_str,
+            ]
+            if settings.show_mole_percentage:
+                mole_val = mole_percentages.get(phase.phase_id)
+                mole_str = mole_val.to_compact() if mole_val else ""
+                row.append(mole_str)
+
+            row.extend([
                 sg_str,
                 cell_str,
                 stats_cell,
-            ]
+            ])
             md_lines.append("| " + " | ".join(row) + " |")
 
     md_table = "\n".join(md_lines)

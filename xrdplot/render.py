@@ -7,7 +7,7 @@ import logging
 import math
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Literal
+from typing import Any, Callable, Literal
 
 import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
@@ -20,6 +20,33 @@ from xrdplot.models import Diffractogram, Phase
 from xrdplot.plot import Plot
 
 logger = logging.getLogger(__name__)
+
+
+LegendLoc = Literal[
+    'best',
+    'upper right',
+    'upper left',
+    'lower left',
+    'lower right',
+    'right',
+    'center left',
+    'center right',
+    'lower center',
+    'upper center',
+    'center',
+    'outside right upper',
+    'outside right center',
+    'outside right lower',
+    'outside left upper',
+    'outside left center',
+    'outside left lower',
+    'outside upper left',
+    'outside upper center',
+    'outside upper right',
+    'outside lower left',
+    'outside lower center',
+    'outside lower right',
+]
 
 
 @dataclass
@@ -78,6 +105,7 @@ class Settings:
     show_rb: bool = False
     show_rwp: str | bool = 'legend'
     show_weight: bool = True
+    show_mole_percentage: bool = False
     phase_ordering: Literal['global', 'weight'] = 'global'
     """
         phase_ordering:     Режим сортировки фаз на панелях:
@@ -87,6 +115,7 @@ class Settings:
     legend_no_overlap: bool = True
     legend_transparent: bool = True
     legend_alignment: Literal['left', 'center', 'right'] = 'right'
+    legend_ncols: int = 1
     xlabel: str = r'2$\theta$, degrees'
     ylabel: str = '$I$, cts'
     panel_letters: str = 'abcdefghijklmnopqrstuvwxyz'
@@ -101,7 +130,7 @@ class Settings:
     yscale: Callable[[np.ndarray], np.ndarray] | None = None
     marker_size: float = 3.0
     calc_linewidth: float = 1.5
-    legend_loc: str = 'best'
+    legend_loc: LegendLoc = 'best'
     show_panel_labels: bool = True
     panel_label_position: Literal['inside', 'outside'] = 'inside'
     save_table: bool = True
@@ -157,7 +186,7 @@ def _print_info(
             print(f'  {plain}{suffix}:')
             if p:
                 for item in [
-                    f'RB = {p.RBragg}%' if p.RBragg else None,
+                    f'RB = {p.RBragg.to_sig_figs(2)}%' if p.RBragg else None,
                     f'SpaceGroup = {p.SpaceGroup}' if p.SpaceGroup else None,
                     f'a = {p.a}' if p.a else None,
                     f'b = {p.b}' if p.b else None,
@@ -195,6 +224,12 @@ def build_figure(
         fig = plt.figure(figsize=figsize, dpi=settings.dpi)
         axes = _make_axes(fig=fig, n=n, ncols=ncols)
 
+    def on_resize(event: Any) -> None:
+        w_in, h_in = fig.get_size_inches()
+        print(f"Figure resized: {w_in:.2f}x{h_in:.2f} inches ({event.width}x{event.height} px)")
+
+    fig.canvas.mpl_connect('resize_event', on_resize)
+
     # 1. Наполнение реестра цветов и сквозная раскраска фаз
     color_registry: dict[str, tuple | str] = {}
     for diff in diffractograms:
@@ -218,6 +253,7 @@ def build_figure(
     last_row_start = (nrows - 1) * ncols
     incomplete = n > 1 and n % ncols != 0
     penultimate_start = last_row_start - ncols
+    plotters: list[Plot] = []
 
     for i, (ax, diff) in enumerate(zip(axes, diffractograms)):
         # Сортировка фаз на текущей панели
@@ -246,6 +282,7 @@ def build_figure(
             show_rb=settings.show_rb,
             gap_by_last_degrees=settings.gap_by_last_degrees,
         )
+        plotters.append(plotter)
         plotter.draw_xrd(
             color_obs=settings.color_obs,
             color_calc=settings.color_calc,
@@ -267,6 +304,8 @@ def build_figure(
             legend_kwargs = {}
             if fontsize is not None:
                 legend_kwargs['fontsize'] = fontsize
+            if settings.legend_ncols > 1:
+                legend_kwargs['ncol'] = settings.legend_ncols
 
             plotter.draw_phase_legend(
                 loc=settings.legend_loc,
@@ -275,8 +314,6 @@ def build_figure(
                 legend_alignment=settings.legend_alignment,
                 **legend_kwargs,
             )
-            if settings.legend_no_overlap:
-                plotter.make_room_for_legend()
 
         plotter.draw_inset(settings)
 
@@ -308,8 +345,19 @@ def build_figure(
         if not in_last and not in_penult:
             ax.tick_params(labelbottom=False)
 
-    syl = fig.supylabel(settings.ylabel)
-    fig.supxlabel(settings.xlabel)
+    if settings.show_bragg and settings.legend_no_overlap:
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()  # type: ignore[attr-defined]
+        for p in plotters:
+            p.make_room_for_legend(renderer=renderer)
+
+    if n == 1:
+        axes[0].set_xlabel(settings.xlabel)
+        axes[0].set_ylabel(settings.ylabel)
+        syl = None
+    else:
+        syl = fig.supylabel(settings.ylabel)
+        fig.supxlabel(settings.xlabel)
     plt.tight_layout()
 
     if incomplete and n % ncols == 1 and nrows >= 2:
@@ -317,6 +365,7 @@ def build_figure(
         main_axes = axes[:last_row_start]
         y_top = max(a.get_position().y1 for a in main_axes)
         y_bot = min(a.get_position().y0 for a in main_axes)
+        assert syl is not None
         x, _ = syl.get_position()
         syl.set_position((x, (y_top + y_bot) / 2))
 

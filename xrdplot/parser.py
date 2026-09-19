@@ -3,11 +3,13 @@
 """
 from __future__ import annotations
 
+import io
 import logging
 from pathlib import Path
 
 import numpy as np
 
+from dataclasses import replace
 from xrdplot.models import (
     Diffractogram,
     Phase,
@@ -17,6 +19,11 @@ from xrdplot.models import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+def _to_float(s: str) -> float:
+    """Безопасно переводит строку в float, заменяя запятую на точку."""
+    return float(s.replace(',', '.'))
 
 
 def _parse_section(lines: list[str], name: str) -> list[str]:
@@ -80,18 +87,7 @@ def _renormalize_weights(phase_params: dict[str, PhaseParams]) -> dict[str, Phas
             w = p.Weight_Percentage
             new_err = w.error * scale if w.error is not None else None
             new_w = ValueWithError(w.value * scale, new_err)
-            result[pid] = PhaseParams(
-                RBragg=p.RBragg,
-                a=p.a,
-                b=p.b,
-                c=p.c,
-                alpha=p.alpha,
-                beta=p.beta,
-                gamma=p.gamma,
-                Volume=p.Volume,
-                Weight_Percentage=new_w,
-                SpaceGroup=p.SpaceGroup,
-            )
+            result[pid] = replace(p, Weight_Percentage=new_w)
         else:
             result[pid] = p
     return result
@@ -139,7 +135,7 @@ def parse_hsp_export(
             if not name:
                 continue
             kv: dict[str, ValueWithError] = {}
-            for key in ('RBragg', 'a', 'b', 'c', 'alpha', 'beta', 'gamma', 'Volume', 'Weight_Percentage'):
+            for key in ('RBragg', 'a', 'b', 'c', 'alpha', 'beta', 'gamma', 'Volume', 'Weight_Percentage', 'FormulaMass'):
                 p = _parse_value(row.get(key, "").strip())
                 if p is not None:
                     kv[key] = p
@@ -154,24 +150,14 @@ def parse_hsp_export(
                 gamma=kv.get('gamma'),
                 Volume=kv.get('Volume'),
                 Weight_Percentage=kv.get('Weight_Percentage'),
+                FormulaMass=kv.get('FormulaMass'),
                 SpaceGroup=row.get('SpaceGroup', "").strip() or None,
             )
             
             # Пересчитываем объем по методике IUCr, если есть все параметры
             refined_vol = params.get_volume_with_error()
             if refined_vol:
-                params = PhaseParams(
-                    RBragg=params.RBragg,
-                    a=params.a,
-                    b=params.b,
-                    c=params.c,
-                    alpha=params.alpha,
-                    beta=params.beta,
-                    gamma=params.gamma,
-                    Volume=refined_vol,
-                    Weight_Percentage=params.Weight_Percentage,
-                    SpaceGroup=params.SpaceGroup,
-                )
+                params = replace(params, Volume=refined_vol)
             
             phase_params[name] = params
 
@@ -179,7 +165,6 @@ def parse_hsp_export(
     phase_params = _renormalize_weights(phase_params)
 
     # ── точки данных ──────────────────────────────────────────────────────
-    positions, observed, calculated, background = [], [], [], []
     data_lines = _parse_section(lines, 'DATA_POINTS')
     if data_lines:
         h = data_lines[0].split('\t')
@@ -187,18 +172,39 @@ def parse_hsp_export(
         oi = h.index('Observed')
         ci = h.index('Calculated')
         bi = h.index('Background') if 'Background' in h else None
-        for line in data_lines[1:]:
-            parts = line.split('\t')
-            if len(parts) > max(pi, oi, ci):
-                try:
-                    positions.append(float(parts[pi].replace(',', '.')))
-                    observed.append(float(parts[oi].replace(',', '.')))
-                    calculated.append(float(parts[ci].replace(',', '.')))
-                    background.append(
-                        float(parts[bi].replace(',', '.')) if bi is not None else 0.0
-                    )
-                except (ValueError, IndexError) as exc:
-                    logger.debug('Bad data line: %s — %s', line.strip(), exc)
+        cols = (pi, oi, ci) if bi is None else (pi, oi, ci, bi)
+
+        try:
+            raw_block = '\n'.join(data_lines[1:]).replace(',', '.')
+            arr = np.loadtxt(io.StringIO(raw_block), delimiter='\t', usecols=cols, unpack=True)
+            if arr.ndim == 1:
+                arr = arr.reshape(-1, 1)
+            if bi is None:
+                x_arr, obs_arr, calc_arr = arr[0], arr[1], arr[2]
+                bkg_arr = np.zeros_like(x_arr)
+            else:
+                x_arr, obs_arr, calc_arr, bkg_arr = arr[0], arr[1], arr[2], arr[3]
+        except Exception as exc:
+            logger.debug('Vectorized load failed, fallback to line-by-line: %s', exc)
+            positions, observed, calculated, background = [], [], [], []
+            for line in data_lines[1:]:
+                parts = line.split('\t')
+                if len(parts) > max(pi, oi, ci):
+                    try:
+                        positions.append(_to_float(parts[pi]))
+                        observed.append(_to_float(parts[oi]))
+                        calculated.append(_to_float(parts[ci]))
+                        background.append(
+                            _to_float(parts[bi]) if bi is not None else 0.0
+                        )
+                    except (ValueError, IndexError) as err:
+                        logger.debug('Bad data line: %s — %s', line.strip(), err)
+            x_arr = np.array(positions)
+            obs_arr = np.array(observed)
+            calc_arr = np.array(calculated)
+            bkg_arr = np.array(background)
+    else:
+        x_arr, obs_arr, calc_arr, bkg_arr = np.array([]), np.array([]), np.array([]), np.array([])
 
     # ── пики ──────────────────────────────────────────────────────────────
     peaks_by_phase: dict[str, list[float]] = {}
@@ -211,7 +217,7 @@ def parse_hsp_export(
             parts = line.split('\t')
             if len(parts) > max(pp, pa):
                 try:
-                    pos = float(parts[pp].replace(',', '.'))
+                    pos = _to_float(parts[pp])
                     assign = parts[pa].strip()
                     peaks_by_phase.setdefault(assign, []).append(pos)
                 except ValueError as exc:
@@ -235,14 +241,14 @@ def parse_hsp_export(
             params=p_params,
         ))
 
-    if not positions:
+    if len(x_arr) == 0:
         logger.warning('No data points in %s', filepath)
 
     return Diffractogram(
-        x=np.array(positions),
-        i_obs=np.array(observed),
-        i_calc=np.array(calculated),
-        i_bkg=np.array(background),
+        x=x_arr,
+        i_obs=obs_arr,
+        i_calc=calc_arr,
+        i_bkg=bkg_arr,
         phases=phases,
         stats=stats,
         title=title,

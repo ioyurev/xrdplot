@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable, NamedTuple
+from typing import TYPE_CHECKING, Any, Callable, NamedTuple, cast
 
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.lines import Line2D
 
 from xrdplot.models import Diffractogram
+
+if TYPE_CHECKING:
+    from xrdplot.render import LegendLoc, Settings
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +23,70 @@ class LayoutParams(NamedTuple):
     depth_below: float
     data_baseline: float   # вертикальный сдвиг obs+calc над diff
     bragg_top_start: float
+
+
+def parse_outside_legend_loc(loc: str, offset: float = 0.02) -> tuple[tuple[float, float], str] | None:
+    """Парсит строку положения легенды снаружи ('outside <side> <align>' или 'outside <align> <side>')
+    и возвращает кортеж (bbox_to_anchor, real_loc).
+    
+    Поддерживает стандартный синтаксис matplotlib 3.11+.
+    """
+    if not isinstance(loc, str) or not loc.startswith('outside'):
+        return None
+        
+    parts = loc.split()
+    if len(parts) < 3:
+        return None
+        
+    # Игнорируем слово 'outside' и приводим к нижнему регистру
+    w1, w2 = parts[1].lower(), parts[2].lower()
+    
+    sides = {'left', 'right', 'upper', 'lower'}
+    if w1 in sides:
+        side, align = w1, w2
+    elif w2 in sides:
+        side, align = w2, w1
+    else:
+        return None
+        
+    if side == 'right':
+        x = 1.0 + offset
+        if align == 'upper':
+            return (x, 1.0), 'upper left'
+        elif align == 'center':
+            return (x, 0.5), 'center left'
+        elif align == 'lower':
+            return (x, 0.0), 'lower left'
+            
+    elif side == 'left':
+        x = -offset - 0.22
+        if align == 'upper':
+            return (x, 1.0), 'upper right'
+        elif align == 'center':
+            return (x, 0.5), 'center right'
+        elif align == 'lower':
+            return (x, 0.0), 'lower right'
+            
+    elif side == 'upper':
+        y = 1.0 + offset
+        if align == 'left':
+            return (0.0, y), 'lower left'
+        elif align == 'center':
+            return (0.5, y), 'lower center'
+        elif align == 'right':
+            return (1.0, y), 'lower right'
+            
+    elif side == 'lower':
+        y = -offset
+        if align == 'left':
+            return (0.0, y), 'upper left'
+        elif align == 'center':
+            return (0.5, y), 'upper center'
+        elif align == 'right':
+            return (1.0, y), 'upper right'
+            
+    return None
+
 
 
 class Plot:
@@ -211,9 +278,8 @@ class Plot:
             lines.append(self.diffractogram.title)
 
         if show_rwp and self.diffractogram.stats and self.diffractogram.stats.Rwp:
-            rwp = self.diffractogram.stats.Rwp.value
-            if rwp > 0:
-                lines.append(f'$R_{{wp}}={rwp:.2f}\\%$')
+            if self.diffractogram.stats.Rwp.value > 0:
+                lines.append(f'$R_{{wp}}={self.diffractogram.stats.Rwp.to_sig_figs(2)}\\%$')
         if lines:
             self.ax.text(
                 0.02, 0.95, '\n'.join(lines),
@@ -225,7 +291,7 @@ class Plot:
 
     def draw_phase_legend(
         self,
-        loc: str = 'upper right',
+        loc: LegendLoc = 'upper right',
         show_rwp: bool = False,
         transparent: bool = True,
         legend_alignment: str = 'left',
@@ -237,24 +303,37 @@ class Plot:
             if self.show_weight and phase.params and phase.params.Weight_Percentage is not None:
                 label = rf'{label} $-$ {phase.params.Weight_Percentage.to_compact()}%'
             if self.show_rb and phase.params and phase.params.RBragg is not None:
-                label = rf'{label} ($R_B={phase.params.RBragg.value:.2f}\%$)'
+                label = rf'{label} ($R_B={phase.params.RBragg.to_sig_figs(2)}\%$)'
             handles.append(
                 Line2D([0], [0], color=phase.color, linewidth=0, label=label)
             )
 
         if show_rwp and self.diffractogram.stats and self.diffractogram.stats.Rwp:
-            rwp = self.diffractogram.stats.Rwp.value
-            if rwp > 0:
+            if self.diffractogram.stats.Rwp.value > 0:
                 handles.append(
-                    Line2D([0], [0], color='none', label=f'$R_{{wp}}={rwp:.2f}\\%$')
+                    Line2D([0], [0], color='none', label=f'$R_{{wp}}={self.diffractogram.stats.Rwp.to_sig_figs(2)}\\%$')
                 )
 
         if not handles:
             return
 
+        bbox_to_anchor = kwargs.pop('bbox_to_anchor', None)
+        self._legend_is_outside = False
+
+        parsed_outside = parse_outside_legend_loc(loc)
+        if parsed_outside is not None:
+            bbox, real_loc = parsed_outside
+            if bbox_to_anchor is None:
+                bbox_to_anchor = bbox
+            loc = cast('LegendLoc', real_loc)
+            self._legend_is_outside = True
+            if 'borderaxespad' not in kwargs:
+                kwargs['borderaxespad'] = 0.0
+
         legend = self.ax.legend(
             handles=handles,
             loc=loc,
+            bbox_to_anchor=bbox_to_anchor,
             frameon=True,
             framealpha=0.0 if transparent else 0.8,
             edgecolor='none',
@@ -267,25 +346,34 @@ class Plot:
         for text, handle in zip(legend.get_texts()[:n], handles[:n]):
             text.set_color(handle.get_color())
 
-    def make_room_for_legend(self, gap: float = 0.01) -> None:
+    def make_room_for_legend(self, gap_frac: float = 0.05, renderer: Any = None) -> None:
+        if getattr(self, '_legend_is_outside', False):
+            return
         legend = self.ax.get_legend()
         if legend is None:
             return
-        fig = self.ax.get_figure()
-        if fig is None:
-            return
-        fig.canvas.draw()
-        bbox = legend.get_window_extent(
-            fig.canvas.get_renderer()  # type: ignore[union-attr, attr-defined]
-        )
-        bbox_ax = bbox.transformed(self.ax.transAxes.inverted())
-        available = bbox_ax.y0 - gap
-        if available <= 0:
-            return
-        y_min, y_max = self.ax.get_ylim()
-        self.ax.set_ylim(top=y_min + (y_max - y_min) / available)
+        if renderer is None:
+            fig = self.ax.get_figure()
+            if fig is None:
+                return
+            fig.canvas.draw()
+            renderer = fig.canvas.get_renderer()  # type: ignore[union-attr, attr-defined]
 
-    def draw_inset(self, settings: any) -> None:
+        bbox = legend.get_window_extent(renderer)
+        ax_bbox = self.ax.get_window_extent(renderer)
+        if ax_bbox.height <= 0:
+            return
+        legend_h_frac = bbox.height / ax_bbox.height
+
+        data_frac = 1.0 - legend_h_frac - gap_frac
+        if data_frac <= 0:
+            return
+
+        y_min, y_max = self.ax.get_ylim()
+        new_top = y_min + (y_max - y_min) / data_frac
+        self.ax.set_ylim(top=new_top)
+
+    def draw_inset(self, settings: Settings) -> None:
         """Отрисовывает увеличенный фрагмент (врезку) во внутренних осях, если он настроен."""
         inset_config = self.diffractogram.inset
         if inset_config is None:
