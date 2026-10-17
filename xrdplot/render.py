@@ -58,6 +58,14 @@ class Settings:
         normalize:          Нормировать профили на максимум.
         show_bragg:         Отображать отметки Брэгга.
         show_diff:          Отображать разностную кривую.
+        show_sigma_band:    Заливать полосу ожидаемого разброса счётной статистики
+                            (поточечно ±sigma_band_multiplier · σ). Это не
+                            доверительный интервал параметров модели и не оценка
+                            качества подгонки: полоса показывает, в каких точках
+                            остаток перестаёт быть шумом.
+        sigma_band_multiplier: Множитель σ для полосы (по умолчанию 3).
+        sigma_band_color:   Цвет заливки полосы.
+        sigma_band_alpha:   Прозрачность заливки полосы.
         show_rb:            Добавлять R_B в легенду фаз.
         show_rwp:           ``'legend'``, ``'text'`` или ``False``.
         show_weight:        Показывать массовую долю фаз в легенде.
@@ -91,8 +99,9 @@ class Settings:
         legend_loc:         Позиция легенды (строки matplotlib).
         show_panel_labels:  Буквенные метки панелей: (a), (b), …
         panel_label_position: Положение меток панелей: 'inside' (внутри осей, как изначально) или 'outside' (снаружи над левым верхним углом).
-        save_table:         Включить автоматическую генерацию сводной таблицы параметров образцов (по умолчанию True).
-        table_md_path:      Путь для сохранения таблицы Markdown (.md). Если не задан, сохраняется во временную директорию ОС.
+        report_path:        Путь к единому Markdown-отчёту (сводка и таблица параметров).
+                            По умолчанию xrdplot_report.md в текущем каталоге; None отключает отчёт.
+        save_docx:          Дополнительно конвертировать отчёт в .docx через Pandoc (по умолчанию False).
         table_fig_prefix:   Префикс номера рисунка в таблице (например, "1" для "Fig. 1a").
         gap_by_last_degrees: Интервал 2θ в конце дифрактограммы для расчета зазора между diff и obs/calc.
         legend_fontsize:    Глобальный размер шрифта легенды (в пунктах).
@@ -102,6 +111,10 @@ class Settings:
     normalize: bool = False
     show_bragg: bool = True
     show_diff: bool = True
+    show_sigma_band: bool = False
+    sigma_band_multiplier: float = 3.0
+    sigma_band_color: str = 'gray'
+    sigma_band_alpha: float = 0.25
     show_rb: bool = False
     show_rwp: str | bool = 'legend'
     show_weight: bool = True
@@ -133,8 +146,8 @@ class Settings:
     legend_loc: LegendLoc = 'best'
     show_panel_labels: bool = True
     panel_label_position: Literal['inside', 'outside'] = 'inside'
-    save_table: bool = True
-    table_md_path: str | Path | None = None
+    report_path: str | Path | None = "xrdplot_report.md"
+    save_docx: bool = False
     table_fig_prefix: str = "1"
     gap_by_last_degrees: float | None = None
     legend_fontsize: float | None = None
@@ -161,18 +174,29 @@ def _make_axes(fig: Figure, n: int, ncols: int) -> list[Axes]:
     return axes
 
 
-def _print_info(
+def _info_markdown(
     diff: Diffractogram,
     show_weight: bool,
-) -> None:
-    print(f'--- {diff.title or "Diffractogram"} ---')
+    show_mole_percentage: bool = False,
+) -> list[str]:
+    """Сводка по дифрактограмме в виде строк Markdown.
+
+    Раньше функция печатала сводку в stdout, и потребитель, которому нужен
+    машиночитаемый вывод, получал её как посторонний шум. Теперь она возвращает
+    текст, а куда его писать — решает build_figure.
+    """
+    lines: list[str] = [f"## {diff.title or 'Diffractogram'}", ""]
     if diff.stats:
         s = diff.stats
-        print('Stats:')
+        lines.append("**Статистика уточнения**")
+        lines.append("")
         for nm, v in (('Rexp', s.Rexp), ('Rp', s.Rp), ('Rwp', s.Rwp), ('GOF', s.GOF)):
-            print(f'  {nm} = {v}' if v else f'  {nm} = —')
+            lines.append(f"- {nm} = {v}" if v else f"- {nm} = —")
+        lines.append("")
     if diff.phases:
-        print('Phases:')
+        mole_percentages = diff.calculate_mole_percentages() if show_mole_percentage else {}
+        lines.append("**Фазы**")
+        lines.append("")
         for phase in diff.phases:
             raw_label = phase.pretty_name or phase.phase_id
             plain = (
@@ -180,10 +204,21 @@ def _print_info(
                          .replace('^', '').replace('{', '').replace('}', '')
             )
             p = phase.params
-            suffix = ''
+            parts: list[str] = []
             if p and p.Weight_Percentage and show_weight:
-                suffix = f' - {p.Weight_Percentage.to_compact()}%'
-            print(f'  {plain}{suffix}:')
+                w_str = p.Weight_Percentage.to_compact()
+                mole_val = mole_percentages.get(phase.phase_id)
+                if mole_val is not None:
+                    parts.append(f'{w_str} wt.%')
+                    parts.append(f'{mole_val.to_compact()} mol.%')
+                else:
+                    parts.append(f'{w_str}%')
+            elif phase.phase_id in mole_percentages:
+                mole_val = mole_percentages[phase.phase_id]
+                parts.append(f'{mole_val.to_compact()} mol.%')
+
+            suffix = f" — {', '.join(parts)}" if parts else ''
+            lines.append(f"### {plain}{suffix}")
             if p:
                 for item in [
                     f'RB = {p.RBragg.to_sig_figs(2)}%' if p.RBragg else None,
@@ -194,8 +229,9 @@ def _print_info(
                     f'V = {p.Volume}' if p.Volume else None,
                 ]:
                     if item:
-                        print(f'    {item}')
-    print('-' * 40)
+                        lines.append(f"- {item}")
+            lines.append("")
+    return lines
 
 
 def build_figure(
@@ -226,7 +262,7 @@ def build_figure(
 
     def on_resize(event: Any) -> None:
         w_in, h_in = fig.get_size_inches()
-        print(f"Figure resized: {w_in:.2f}x{h_in:.2f} inches ({event.width}x{event.height} px)")
+        logger.debug("Figure resized: %.2fx%.2f inches (%sx%s px)", w_in, h_in, event.width, event.height)
 
     fig.canvas.mpl_connect('resize_event', on_resize)
 
@@ -254,6 +290,7 @@ def build_figure(
     incomplete = n > 1 and n % ncols != 0
     penultimate_start = last_row_start - ncols
     plotters: list[Plot] = []
+    report_sections: list[str] = []
 
     for i, (ax, diff) in enumerate(zip(axes, diffractograms)):
         # Сортировка фаз на текущей панели
@@ -270,7 +307,13 @@ def build_figure(
                 key=lambda phase: order_index.get(phase.phase_id, len(global_phase_order)),
             )
 
-        _print_info(diff, show_weight=settings.show_weight)
+        report_sections.extend(
+            _info_markdown(
+                diff,
+                show_weight=settings.show_weight,
+                show_mole_percentage=settings.show_mole_percentage,
+            )
+        )
 
         plotter = Plot(
             ax=ax,
@@ -281,6 +324,10 @@ def build_figure(
             show_weight=settings.show_weight,
             show_rb=settings.show_rb,
             gap_by_last_degrees=settings.gap_by_last_degrees,
+            show_sigma_band=settings.show_sigma_band,
+            sigma_band_multiplier=settings.sigma_band_multiplier,
+            sigma_band_color=settings.sigma_band_color,
+            sigma_band_alpha=settings.sigma_band_alpha,
         )
         plotters.append(plotter)
         plotter.draw_xrd(
@@ -369,46 +416,38 @@ def build_figure(
         x, _ = syl.get_position()
         syl.set_position((x, (y_top + y_bot) / 2))
 
-    # Автоматическая генерация и сохранение таблицы параметров
-    if settings.save_table:
-        import subprocess
-        import tempfile
-
+    # Единый Markdown-отчёт: сводка по панелям и таблица параметров в одном файле.
+    # Вывод в stdout убран: функция возвращает Figure, а отчёт — это файл, который
+    # можно приложить к работе или прочитать программой.
+    if settings.report_path:
         from xrdplot.table import generate_parameter_table
 
-        # 1. Задаем путь для промежуточного .md файла во временной директории
-        if settings.table_md_path:
-            md_path = Path(settings.table_md_path)
-        else:
-            temp_dir = Path(tempfile.gettempdir())
-            md_path = temp_dir / f"parameters_table_Fig_{settings.table_fig_prefix}.md"
+        md_table = generate_parameter_table(
+            diffractograms=diffractograms,
+            settings=settings,
+            fig_prefix=settings.table_fig_prefix,
+            md_path=None,
+        )
+        report_path = Path(settings.report_path)
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text("\n\n".join([*report_sections, md_table]) + "\n", encoding="utf-8")
+        logger.info("Report written to %s", report_path.resolve())
 
-        try:
-            # 2. Генерируем HTML-таблицу в Markdown-файле
-            generate_parameter_table(
-                diffractograms=diffractograms,
-                settings=settings,
-                fig_prefix=settings.table_fig_prefix,
-                md_path=md_path,
-            )
+        if settings.save_docx:
+            import subprocess
 
-            # 3. Печатаем полный абсолютный путь до сгенерированного .md файла в терминал
-            print(md_path.resolve())
-
-            # 4. Задаем путь для выходного DOCX в текущей рабочей директории (CWD)
-            docx_path = Path.cwd() / f"parameters_table_Fig_{settings.table_fig_prefix}.docx"
-
-            # 5. Запуск Pandoc для конвертации в docx
-            cmd = ["pandoc", str(md_path), "-o", str(docx_path)]
-            subprocess.run(cmd, check=True, capture_output=True, text=True)
-
-        except subprocess.CalledProcessError as exc:
-            logger.error("Преобразование через Pandoc завершилось ошибкой: %s", exc.stderr)
-        except FileNotFoundError:
-            logger.error(
-                "Утилита 'pandoc' не найдена в системе. Пожалуйста, убедитесь, что Pandoc установлен и добавлен в PATH."
-            )
-        except Exception as exc:
-            logger.error("Не удалось сгенерировать таблицу параметров: %s", exc)
+            docx_path = report_path.with_suffix(".docx")
+            try:
+                subprocess.run(
+                    ["pandoc", str(report_path), "-o", str(docx_path)],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+                logger.info("DOCX written to %s", docx_path.resolve())
+            except FileNotFoundError:
+                logger.error("pandoc not found in PATH; .docx was not generated")
+            except subprocess.CalledProcessError as exc:
+                logger.error("pandoc failed: %s", exc.stderr)
 
     return fig

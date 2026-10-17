@@ -247,6 +247,15 @@ class InsetSettings:
 
 @dataclass
 class Diffractogram:
+    """Один диффрактограмм: точки профиля, фазы и статистика уточнения.
+
+    ``sigma`` — поточечная стандартная неопределённость наблюдаемых отсчётов,
+    в тех же единицах, что ``i_obs``. Поле необязательное: выгрузки схемы 2.0 её
+    не содержат, а схема 2.1 пишет необязательную колонку ``ObservedESD`` — только
+    если σ есть у каждой точки. Когда σ не задана, полоса ±3σ строится по
+    пуассоновской оценке ``sqrt(i_obs)`` — см. ``Plot.__init__``.
+    """
+
     x: np.ndarray
     i_obs: np.ndarray
     i_calc: np.ndarray
@@ -257,6 +266,7 @@ class Diffractogram:
     inset: InsetSettings | None = None
     legend_fontsize: float | None = None
     ymax_offset: float | None = None
+    sigma: np.ndarray | None = None
 
     def calculate_mole_percentages(self) -> dict[str, ValueWithError]:
         """

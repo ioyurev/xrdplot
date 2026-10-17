@@ -4,11 +4,15 @@
 *
 * Author: Ilya Yurev with Cline AI Assistant
 * Email: i.o.yurev@yandex.ru
-* Version: 1.4.1
-* SchemaVersion: 2.0
+* Version: 1.5.0
+* SchemaVersion: 2.1
 * Tested compatible HighScore Version: 3.0.5.15611
 * Description: Exports comprehensive X-ray diffraction (XRD) data from HighScore Plus 
 *              documents in a structured, tab-separated format.
+*              Schema 2.1 adds the optional per-point column ObservedESD in [DATA_POINTS]
+*              and the key HasESD in [STATISTICS]. The column is written only when every
+*              exported point carries an ESD (TScanPoint.IsESDPresent), so a reader never
+*              sees a partially filled sigma column.
 *******************************************************************************}
 program ExportStructuredData;
 
@@ -31,6 +35,7 @@ var
   OutputFile: TextFile;
   FileName: string;
   IsCalculatedDataPresent: Boolean;
+  IsESDPresent: Boolean;
 
 // ---------------- Helper Functions ----------------
 
@@ -307,7 +312,39 @@ begin
   end;
 end;
 
+// Проверка полноты ESD: колонка пишется только если ESD есть у КАЖДОЙ
+// выгружаемой точки. Частичная колонка дала бы полосу с дырами — хуже, чем
+// честная пуассоновская оценка на стороне читателя.
+function CheckESDPresence: Boolean;
+var
+  i, Exported: Integer;
+begin
+  Result := False;
+  try
+    Exported := 0;
+    for i := 0 to XDoc.AnchorDataset.Scan.ScanPoints.Count - 1 do
+    begin
+      if not XDoc.AnchorDataset.Scan.ScanPoints[i].IsObservedIntensityPresent then
+        Continue;
+      Inc(Exported);
+      if not XDoc.AnchorDataset.Scan.ScanPoints[i].IsESDPresent then
+        Exit;
+    end;
+    Result := Exported > 0;
+  except
+    Result := False;
+  end;
+end;
+
 // ---------------- Export Sections ----------------
+
+const
+  { Single source of truth for the version the script writes into the report.
+    Updated by hand once, they diverged once: the header was raised to 1.5.0
+    while the emitted string stayed 1.4.1, so a correct run reported itself as
+    the previous version. Any change here must also be made in the header. }
+  SCRIPT_VERSION = '1.5.0';
+  SCHEMA_VERSION = '2.1';
 
 procedure WriteSectionHeader(const SectionName: string);
 begin
@@ -323,8 +360,8 @@ procedure ExportGeneralSection;
 begin
   WriteSectionHeader('GENERAL');
   WriteKeyValue('ExportDate', DateTimeToStr(Now));
-  WriteKeyValue('ScriptVersion', '1.4.1');
-  WriteKeyValue('SchemaVersion', '2.0');
+  WriteKeyValue('ScriptVersion', SCRIPT_VERSION);
+  WriteKeyValue('SchemaVersion', SCHEMA_VERSION);
   Writeln(OutputFile, '');
 end;
 
@@ -392,6 +429,7 @@ begin
   try
     WriteKeyValue('TotalPeaks', SafeGetInt(XDoc.AnchorDataset.Peaks.Count));
     WriteKeyValue('HasCalculatedData', SafeGetBool(IsCalculatedDataPresent));
+    WriteKeyValue('HasESD', SafeGetBool(IsESDPresent));
   except
     WriteKeyValue('Error', 'Could not access statistics');
   end;
@@ -545,9 +583,12 @@ var
 begin
   WriteSectionHeader('DATA_POINTS');
   if IsCalculatedDataPresent then
-    Writeln(OutputFile, 'Position' + TAB + 'Observed' + TAB + 'Calculated' + TAB + 'Background')
+    Line := 'Position' + TAB + 'Observed' + TAB + 'Calculated' + TAB + 'Background'
   else
-    Writeln(OutputFile, 'Position' + TAB + 'Observed' + TAB + 'Background');
+    Line := 'Position' + TAB + 'Observed' + TAB + 'Background';
+  if IsESDPresent then
+    Line := Line + TAB + 'ObservedESD';
+  Writeln(OutputFile, Line);
   
   for i := 0 to XDoc.AnchorDataset.Scan.ScanPoints.Count - 1 do
   begin
@@ -558,6 +599,8 @@ begin
       if IsCalculatedDataPresent then
         Line := Line + TAB + SafeGetFloat(GetCalculatedIntensityValue(i));
       Line := Line + TAB + SafeGetFloat(GetBackgroundIntensityValue(i));
+      if IsESDPresent then
+        Line := Line + TAB + SafeGetFloat(XDoc.AnchorDataset.Scan.ScanPoints[i].ESD);
       Writeln(OutputFile, Line);
     end;
   end;
@@ -607,6 +650,7 @@ begin
   try
     if not ValidateDocumentStructure then Exit;
     IsCalculatedDataPresent := CheckCalculatedDataPresence;
+    IsESDPresent := CheckESDPresence;
     if not ShowSaveDialog then Exit;
 
     AssignFile(OutputFile, FileName);

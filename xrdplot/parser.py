@@ -21,6 +21,7 @@ from xrdplot.models import (
 logger = logging.getLogger(__name__)
 
 
+
 def _to_float(s: str) -> float:
     """Безопасно переводит строку в float, заменяя запятую на точку."""
     return float(s.replace(',', '.'))
@@ -172,39 +173,73 @@ def parse_hsp_export(
         oi = h.index('Observed')
         ci = h.index('Calculated')
         bi = h.index('Background') if 'Background' in h else None
-        cols = (pi, oi, ci) if bi is None else (pi, oi, ci, bi)
+        ei = h.index('ObservedESD') if 'ObservedESD' in h else None
+        # Колонка ESD необязательна: её пишет только скрипт экспорта начиная со
+        # схемы 2.1, и только тогда, когда σ есть у всех точек. Старые файлы её не
+        # содержат, и тогда σ не выдумывается.
+        wanted = [column for column in (pi, oi, ci, bi, ei) if column is not None]
 
         try:
             raw_block = '\n'.join(data_lines[1:]).replace(',', '.')
-            arr = np.loadtxt(io.StringIO(raw_block), delimiter='\t', usecols=cols, unpack=True)
+            arr = np.loadtxt(io.StringIO(raw_block), delimiter='\t', usecols=tuple(wanted), unpack=True)
             if arr.ndim == 1:
                 arr = arr.reshape(-1, 1)
-            if bi is None:
-                x_arr, obs_arr, calc_arr = arr[0], arr[1], arr[2]
-                bkg_arr = np.zeros_like(x_arr)
-            else:
-                x_arr, obs_arr, calc_arr, bkg_arr = arr[0], arr[1], arr[2], arr[3]
+            loaded = {column: arr[index] for index, column in enumerate(wanted)}
+            x_arr, obs_arr, calc_arr = loaded[pi], loaded[oi], loaded[ci]
+            bkg_arr = loaded[bi] if bi is not None else np.zeros_like(x_arr)
+            sigma_arr = loaded[ei] if ei is not None else None
         except Exception as exc:
             logger.debug('Vectorized load failed, fallback to line-by-line: %s', exc)
-            positions, observed, calculated, background = [], [], [], []
+            positions, observed, calculated, background, esd = [], [], [], [], []
             for line in data_lines[1:]:
                 parts = line.split('\t')
                 if len(parts) > max(pi, oi, ci):
+                    # Разбор атомарный: сначала все четыре величины, потом все
+                    # четыре добавления. Иначе битое число оставляет позицию в
+                    # списке без интенсивности, и массивы расходятся по длине —
+                    # рисунок падает на scatter.
                     try:
-                        positions.append(_to_float(parts[pi]))
-                        observed.append(_to_float(parts[oi]))
-                        calculated.append(_to_float(parts[ci]))
-                        background.append(
-                            _to_float(parts[bi]) if bi is not None else 0.0
-                        )
+                        pos = _to_float(parts[pi])
+                        obs_val = _to_float(parts[oi])
+                        calc_val = _to_float(parts[ci])
+                        bkg_val = _to_float(parts[bi]) if bi is not None else 0.0
                     except (ValueError, IndexError) as err:
                         logger.debug('Bad data line: %s — %s', line.strip(), err)
+                        continue
+                    positions.append(pos)
+                    observed.append(obs_val)
+                    calculated.append(calc_val)
+                    background.append(bkg_val)
+                    if ei is not None:
+                        # σ разбирается мягко: битое значение не должно уничтожать
+                        # саму точку профиля. Неполнота колонки ловится ниже.
+                        try:
+                            esd.append(_to_float(parts[ei]))
+                        except (ValueError, IndexError):
+                            esd.append(float('nan'))
             x_arr = np.array(positions)
             obs_arr = np.array(observed)
             calc_arr = np.array(calculated)
             bkg_arr = np.array(background)
+            sigma_arr = np.array(esd) if ei is not None else None
     else:
         x_arr, obs_arr, calc_arr, bkg_arr = np.array([]), np.array([]), np.array([]), np.array([])
+        sigma_arr = None
+
+    # Полнота σ: колонка с дырами или нечисловым значением игнорируется целиком,
+    # а не подменяется частичной полосой. Точки профиля при этом сохраняются.
+    if sigma_arr is not None:
+        if (
+            sigma_arr.size != x_arr.size
+            or not bool(np.all(np.isfinite(sigma_arr)))
+            or not bool(np.all(sigma_arr >= 0))
+        ):
+            logger.warning(
+                'ObservedESD column in %s is incomplete or holds a non-numeric value; '
+                'sigma is dropped and the reader falls back to sqrt(Y_obs)',
+                filepath,
+            )
+            sigma_arr = None
 
     # ── пики ──────────────────────────────────────────────────────────────
     peaks_by_phase: dict[str, list[float]] = {}
@@ -252,4 +287,5 @@ def parse_hsp_export(
         phases=phases,
         stats=stats,
         title=title,
+        sigma=sigma_arr,
     )

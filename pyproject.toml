@@ -4,12 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xrdplot"
-version = "0.1.0"
+version = "0.5.0"
 requires-python = ">=3.11"
 dependencies = [
     "matplotlib>=3.10.9",
-    "numpy>=2.4.5",
-    "pymatgen>=2026.5.4",
+    # The floor is measured, not preferred: the renderer (models, render, plot) was
+    # imported and build_figure() produced a Figure under NumPy 1.26 in the
+    # xrd-analysis environment, whose NumPy is capped below 2 for the GSAS-II
+    # binaries. Declaring >=2.4.5 made the package uninstallable there, so the
+    # manifest stated a limit the code does not have.
+    # No upper bound on purpose: this package must also run under NumPy 2.
+    "numpy>=1.26",
+    "pymatgen>=2024.1.1",
     "uncertainties>=3.2.3",
 ]
 
@@ -27,6 +33,10 @@ include = ["xrdplot*"]
 
 [tool.setuptools.package-data]
 xrdplot = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
 
 [dependency-groups]
 dev = [

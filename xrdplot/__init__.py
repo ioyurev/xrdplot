@@ -1,3 +1,5 @@
+import logging
+
 from xrdplot.models import (
     ValueWithError,
     RefinementStats,
@@ -21,4 +23,9 @@ __all__ = [
 ]
 
 __version__ = '0.5.0'
+
+# Библиотека молчит по умолчанию. Без NullHandler stdlib-logging отдаёт записи
+# lastResort-обработчику и печатает их в stderr при импорте пакета, то есть
+# библиотека навязывает свой вывод. Куда их направить, решает приложение.
+logging.getLogger(__name__).addHandler(logging.NullHandler())
 
