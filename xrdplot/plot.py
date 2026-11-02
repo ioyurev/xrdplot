@@ -355,10 +355,12 @@ class Plot:
         **kwargs,
     ) -> None:
         handles: list[Line2D] = []
+        single_phase = len(self.diffractogram.phases) == 1
         for phase in self.diffractogram.phases:
             label = phase.pretty_name or phase.phase_id
             if self.show_weight and phase.params and phase.params.Weight_Percentage is not None:
-                label = rf'{label} $-$ {phase.params.Weight_Percentage.to_compact()}%'
+                w_str = "100" if single_phase else phase.params.Weight_Percentage.to_compact()
+                label = rf'{label} $-$ {w_str}%'
             if self.show_rb and phase.params and phase.params.RBragg is not None:
                 label = rf'{label} ($R_B={phase.params.RBragg.to_sig_figs(2)}\%$)'
             handles.append(

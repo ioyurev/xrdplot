@@ -18,6 +18,8 @@ class ValueWithError:
 
     def __str__(self) -> str:
         if self.error is None or self.error == 0.0:
+            if self.value == int(self.value):
+                return f"{int(self.value)}"
             return f"{self.value}"
         try:
             sig = -int(math.floor(math.log10(abs(self.error))))
@@ -36,6 +38,8 @@ class ValueWithError:
         Эта цифра помещается в скобки на позиции последней цифры значения.
         """
         if self.error is None or self.error == 0.0:
+            if self.value == int(self.value):
+                return f"{int(self.value)}"
             return f"{self.value}"
         try:
             # 1. Определяем начальную позицию округления

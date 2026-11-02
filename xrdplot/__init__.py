@@ -11,7 +11,8 @@ from xrdplot.models import (
 from xrdplot.parser import parse_hsp_export
 from xrdplot.plot import Plot, LayoutParams
 from xrdplot.render import Settings, build_figure
-from xrdplot.table import generate_parameter_table
+from xrdplot.table import format_space_group, generate_parameter_table
+from xrdplot.docx_utils import add_table_borders
 
 __all__ = [
     'ValueWithError', 'RefinementStats', 'PhaseParams', 'Phase', 'Diffractogram',
@@ -20,6 +21,8 @@ __all__ = [
     'Plot', 'LayoutParams',
     'Settings', 'build_figure',
     'generate_parameter_table',
+    'format_space_group',
+    'add_table_borders',
 ]
 
 __version__ = '0.5.0'

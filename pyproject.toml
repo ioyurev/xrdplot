@@ -32,7 +32,7 @@ where = ["."]
 include = ["xrdplot*"]
 
 [tool.setuptools.package-data]
-xrdplot = ["py.typed"]
+xrdplot = ["py.typed", "*.lua"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

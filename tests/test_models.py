@@ -23,8 +23,10 @@ def test_compact_keeps_one_digit_when_error_rounds_up_to_one():
 
 
 def test_absent_error_is_a_plain_value():
-    assert str(ValueWithError(5.0)) == "5.0"
-    assert ValueWithError(5.0).to_compact() == "5.0"
+    assert str(ValueWithError(5.0)) == "5"
+    assert ValueWithError(5.0).to_compact() == "5"
+    assert str(ValueWithError(5.2)) == "5.2"
+    assert ValueWithError(5.2).to_compact() == "5.2"
 
 
 def test_sig_figs_and_fixed_width():

@@ -129,7 +129,7 @@ class Settings:
     legend_transparent: bool = True
     legend_alignment: Literal['left', 'center', 'right'] = 'right'
     legend_ncols: int = 1
-    xlabel: str = r'2$\theta$, degrees'
+    xlabel: str = '2θ, degrees'
     ylabel: str = '$I$, cts'
     panel_letters: str = 'abcdefghijklmnopqrstuvwxyz'
     color_obs: str = 'red'
@@ -374,8 +374,7 @@ def build_figure(
                 ax.set_title(
                     f'({settings.panel_letters[i]})',
                     loc='left',
-                    # fontsize=16,
-                    # pad=8,
+                    fontsize=16,
                 )
             else:
                 # Изначальный вариант внутри области графика
@@ -437,13 +436,21 @@ def build_figure(
             import subprocess
 
             docx_path = report_path.with_suffix(".docx")
+            lua_filter = Path(__file__).resolve().parent / "docx_breaks.lua"
+            cmd = ["pandoc", str(report_path)]
+            if lua_filter.is_file():
+                cmd.extend(["--lua-filter", str(lua_filter)])
+            cmd.extend(["-o", str(docx_path)])
             try:
                 subprocess.run(
-                    ["pandoc", str(report_path), "-o", str(docx_path)],
+                    cmd,
                     check=True,
                     capture_output=True,
                     text=True,
                 )
+                from xrdplot.docx_utils import add_table_borders
+
+                add_table_borders(docx_path)
                 logger.info("DOCX written to %s", docx_path.resolve())
             except FileNotFoundError:
                 logger.error("pandoc not found in PATH; .docx was not generated")
