@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { HelpModal } from './components/HelpModal';
 import { XrdFigureSvg } from './components/XrdFigureSvg';
 import { detectUnsymmetrizedP1Warning } from './core/crystallography';
 import {
@@ -64,6 +65,7 @@ export const App: React.FC = () => {
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [panelLabelsManual, setPanelLabelsManual] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [pdfFont, setPdfFont] = useState<{
     fileName: string;
     fontName: string;
@@ -391,6 +393,13 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
+            className="btn"
+            onClick={() => setHelpOpen(true)}
+          >
+            {isRu ? '? Справка' : '? Help'}
+          </button>
+          <button
+            type="button"
             className="btn danger"
             onClick={handleResetAll}
           >
@@ -677,6 +686,13 @@ export const App: React.FC = () => {
 
                 <hr />
                 <strong>{isRu ? 'Фазы образца' : 'Phases'}</strong>
+                <p className="hint math-hint">
+                  {isRu ? 'Матрежим: ' : 'Math syntax: '}
+                  <code>Gd$_2$O$_3$: Yb$^{'{3+}'}$</code>{' '}
+                  <button type="button" className="link-btn" onClick={() => setHelpOpen(true)}>
+                    {isRu ? 'Справка' : 'Syntax help'}
+                  </button>
+                </p>
                 {selectedDiff.phases.map((ph, phIdx) => {
                   const p1Warn = detectUnsymmetrizedP1Warning(ph.params, settings.locale);
                   return (
@@ -908,6 +924,13 @@ export const App: React.FC = () => {
                     onChange={(e) => updateSettings({ ylabel: e.target.value })}
                   />
                 </label>
+                <p className="hint math-hint">
+                  {isRu ? 'Индексы: ' : 'Indices: '}
+                  <code>$I^{'{1/2}'}$, имп.$^{'{1/2}'}$</code>{' '}
+                  <button type="button" className="link-btn" onClick={() => setHelpOpen(true)}>
+                    {isRu ? 'Справка' : 'Syntax help'}
+                  </button>
+                </p>
               </div>
             )}
 
@@ -1224,6 +1247,12 @@ export const App: React.FC = () => {
           )}
         </main>
       </div>
+
+      <HelpModal
+        open={helpOpen}
+        locale={settings.locale}
+        onClose={() => setHelpOpen(false)}
+      />
     </div>
   );
 };
