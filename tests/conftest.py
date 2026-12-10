@@ -5,8 +5,8 @@
 до первого импорта ``xrdplot``.
 """
 
-import matplotlib
+import matplotlib as mpl
 
-matplotlib.use("Agg", force=True)
+mpl.use("Agg", force=True)
 
 

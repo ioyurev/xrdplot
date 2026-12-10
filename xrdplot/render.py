@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import logging
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 
-import matplotlib.gridspec as gridspec
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib import gridspec
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
@@ -137,7 +138,7 @@ class Settings:
     color_diff: str = 'gray'
     xlim: tuple[float, float] = (15.0, 60.0)
     ncols: int = 2
-    panel_size: tuple[float, float] = (3.5, 3.5)
+    panel_size: tuple[float, float] = (4, 3.5)
     figsize: tuple[float, float] | None = None
     dpi: int | None = None
     yscale: Callable[[np.ndarray], np.ndarray] | None = None
@@ -220,16 +221,18 @@ def _info_markdown(
             suffix = f" — {', '.join(parts)}" if parts else ''
             lines.append(f"### {plain}{suffix}")
             if p:
-                for item in [
-                    f'RB = {p.RBragg.to_sig_figs(2)}%' if p.RBragg else None,
-                    f'SpaceGroup = {p.SpaceGroup}' if p.SpaceGroup else None,
-                    f'a = {p.a}' if p.a else None,
-                    f'b = {p.b}' if p.b else None,
-                    f'c = {p.c}' if p.c else None,
-                    f'V = {p.Volume}' if p.Volume else None,
-                ]:
-                    if item:
-                        lines.append(f"- {item}")
+                lines.extend(
+                    f"- {item}"
+                    for item in [
+                        f'RB = {p.RBragg.to_sig_figs(2)}%' if p.RBragg else None,
+                        f'SpaceGroup = {p.SpaceGroup}' if p.SpaceGroup else None,
+                        f'a = {p.a}' if p.a else None,
+                        f'b = {p.b}' if p.b else None,
+                        f'c = {p.c}' if p.c else None,
+                        f'V = {p.Volume}' if p.Volume else None,
+                    ]
+                    if item
+                )
             lines.append("")
     return lines
 
@@ -292,7 +295,7 @@ def build_figure(
     plotters: list[Plot] = []
     report_sections: list[str] = []
 
-    for i, (ax, diff) in enumerate(zip(axes, diffractograms)):
+    for i, (ax, diff) in enumerate(zip(axes, diffractograms, strict=True)):
         # Сортировка фаз на текущей панели
         if settings.phase_ordering == 'weight':
             def get_weight(phase: Phase) -> float:
@@ -406,12 +409,11 @@ def build_figure(
         fig.supxlabel(settings.xlabel)
     plt.tight_layout()
 
-    if incomplete and n % ncols == 1 and nrows >= 2:
+    if incomplete and n % ncols == 1 and nrows >= 2 and syl is not None:
         fig.canvas.draw()
         main_axes = axes[:last_row_start]
         y_top = max(a.get_position().y1 for a in main_axes)
         y_bot = min(a.get_position().y0 for a in main_axes)
-        assert syl is not None
         x, _ = syl.get_position()
         syl.set_position((x, (y_top + y_bot) / 2))
 

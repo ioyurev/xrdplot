@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import io
 import logging
+import re
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
-from dataclasses import replace
+from xrdplot.hpf_parser import infer_formula_units_z
 from xrdplot.models import (
     Diffractogram,
     Phase,
@@ -27,6 +29,18 @@ def _to_float(s: str) -> float:
     return float(s.replace(',', '.'))
 
 
+def _parse_cell_formula_counts(formula_str: str) -> dict[str, float]:
+    """Извлекает словарь {элемент: число_атомов_в_ячейке} из строки Formula экспорта HSP."""
+    counts: dict[str, float] = {}
+    if not formula_str or formula_str.strip() in ("", "N/A"):
+        return counts
+    for match in re.finditer(r"([A-Z][a-z]?)\s*([0-9]+(?:[.,][0-9]+)?)", formula_str):
+        el = match.group(1)
+        val = _to_float(match.group(2))
+        counts[el] = counts.get(el, 0.0) + val
+    return counts
+
+
 def _parse_section(lines: list[str], name: str) -> list[str]:
     inside, result = False, []
     for line in lines:
@@ -35,7 +49,7 @@ def _parse_section(lines: list[str], name: str) -> list[str]:
             if s == f'[{name}]':
                 inside = True
                 continue
-            elif inside:
+            if inside:
                 break
         elif inside and s:
             result.append(line)
@@ -131,7 +145,7 @@ def parse_hsp_export(
     if phases_lines:
         headers = phases_lines[0].split('\t')
         for line in phases_lines[1:]:
-            row = dict(zip(headers, line.split('\t')))
+            row = dict(zip(headers, line.split('\t'), strict=False))
             name = row.get('Title', '').strip()
             if not name:
                 continue
@@ -140,7 +154,14 @@ def parse_hsp_export(
                 p = _parse_value(row.get(key, "").strip())
                 if p is not None:
                     kv[key] = p
-            
+
+            formula_mass = kv.get('FormulaMass')
+            if formula_mass is not None:
+                z_units = infer_formula_units_z(_parse_cell_formula_counts(row.get('Formula', '')))
+                if z_units > 1:
+                    fm_err = formula_mass.error / z_units if formula_mass.error is not None else None
+                    formula_mass = ValueWithError(formula_mass.value / z_units, fm_err)
+
             params = PhaseParams(
                 RBragg=kv.get('RBragg'),
                 a=kv.get('a'),
@@ -151,15 +172,15 @@ def parse_hsp_export(
                 gamma=kv.get('gamma'),
                 Volume=kv.get('Volume'),
                 Weight_Percentage=kv.get('Weight_Percentage'),
-                FormulaMass=kv.get('FormulaMass'),
+                FormulaMass=formula_mass,
                 SpaceGroup=row.get('SpaceGroup', "").strip() or None,
             )
-            
+
             # Пересчитываем объем по методике IUCr, если есть все параметры
             refined_vol = params.get_volume_with_error()
             if refined_vol:
                 params = replace(params, Volume=refined_vol)
-            
+
             phase_params[name] = params
 
     # ── перенормировка весовых долей к 100% ───────────────────────────────
@@ -188,7 +209,7 @@ def parse_hsp_export(
             x_arr, obs_arr, calc_arr = loaded[pi], loaded[oi], loaded[ci]
             bkg_arr = loaded[bi] if bi is not None else np.zeros_like(x_arr)
             sigma_arr = loaded[ei] if ei is not None else None
-        except Exception as exc:
+        except (ValueError, TypeError, IndexError) as exc:
             logger.debug('Vectorized load failed, fallback to line-by-line: %s', exc)
             positions, observed, calculated, background, esd = [], [], [], [], []
             for line in data_lines[1:]:
@@ -228,18 +249,17 @@ def parse_hsp_export(
 
     # Полнота σ: колонка с дырами или нечисловым значением игнорируется целиком,
     # а не подменяется частичной полосой. Точки профиля при этом сохраняются.
-    if sigma_arr is not None:
-        if (
-            sigma_arr.size != x_arr.size
-            or not bool(np.all(np.isfinite(sigma_arr)))
-            or not bool(np.all(sigma_arr >= 0))
-        ):
-            logger.warning(
-                'ObservedESD column in %s is incomplete or holds a non-numeric value; '
-                'sigma is dropped and the reader falls back to sqrt(Y_obs)',
-                filepath,
-            )
-            sigma_arr = None
+    if sigma_arr is not None and (
+        sigma_arr.size != x_arr.size
+        or not bool(np.all(np.isfinite(sigma_arr)))
+        or not bool(np.all(sigma_arr >= 0))
+    ):
+        logger.warning(
+            'ObservedESD column in %s is incomplete or holds a non-numeric value; '
+            'sigma is dropped and the reader falls back to sqrt(Y_obs)',
+            filepath,
+        )
+        sigma_arr = None
 
     # ── пики ──────────────────────────────────────────────────────────────
     peaks_by_phase: dict[str, list[float]] = {}

@@ -1,5 +1,6 @@
-import xrdplot
 import matplotlib.pyplot as plt
+
+import xrdplot
 
 # 1. Загружаем и парсим файлы данных
 diff1 = xrdplot.parse_hsp_export(

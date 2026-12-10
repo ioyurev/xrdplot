@@ -1,14 +1,16 @@
-"""
-Доменные модели пакета xrdplot.
-"""
+"""Доменные модели пакета xrdplot."""
 from __future__ import annotations
 
 import functools
+import logging
 import math
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
+if TYPE_CHECKING:
+    import numpy as np
 
-import numpy as np
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -17,12 +19,13 @@ class ValueWithError:
     error: float | None = None
 
     def __str__(self) -> str:
+        """Возвращает строковое представление ``value ± error``."""
         if self.error is None or self.error == 0.0:
             if self.value == int(self.value):
                 return f"{int(self.value)}"
             return f"{self.value}"
         try:
-            sig = -int(math.floor(math.log10(abs(self.error))))
+            sig = -math.floor(math.log10(abs(self.error)))
             r_err = round(self.error, sig)
             r_val = round(self.value, sig)
             if sig <= 0:
@@ -43,13 +46,13 @@ class ValueWithError:
             return f"{self.value}"
         try:
             # 1. Определяем начальную позицию округления
-            sig = -int(math.floor(math.log10(abs(self.error))))
+            sig = -math.floor(math.log10(abs(self.error)))
             r_err = round(self.error, sig)
 
             # 2. Если ошибка округлилась вверх (напр. 0.96 -> 1.0),
             # сдвигаем позицию, чтобы в скобках осталась одна цифра
             if r_err > 0:
-                new_sig = -int(math.floor(math.log10(abs(r_err))))
+                new_sig = -math.floor(math.log10(abs(r_err)))
                 if new_sig < sig:
                     sig = new_sig
                     r_err = round(self.error, sig)
@@ -57,18 +60,15 @@ class ValueWithError:
             r_val = round(self.value, sig)
 
             if sig <= 0:
-                # Погрешность >= 1: оба числа целые
-                # Пример: value=330, error=40, sig=-1
-                #   r_err=40, err_digit=4 → "330(4)"
-                err_digit = int(round(r_err * 10 ** sig))
-                return f"{int(r_val)}({err_digit})"
-            else:
-                # Погрешность < 1: форматируем с sig знаками после точки
-                # Пример: value=33.41, error=0.4, sig=1
-                #   val_str="33.4", err_digit=4 → "33.4(4)"
-                val_str = f"{r_val:.{sig}f}"
-                err_digit = int(round(r_err * 10 ** sig))
-                return f"{val_str}({err_digit})"
+                # Погрешность >= 1: оба числа целые, скобка в тех же единицах,
+                # что и последний разряд целого числа (330 ± 40 → "330(40)").
+                return f"{int(r_val)}({round(r_err)})"
+            # Погрешность < 1: форматируем с sig знаками после точки
+            # Пример: value=33.41, error=0.4, sig=1
+            #   val_str="33.4", err_digit=4 → "33.4(4)"
+            val_str = f"{r_val:.{sig}f}"
+            err_digit = round(r_err * 10 ** sig)
+            return f"{val_str}({err_digit})"
         except (ValueError, OverflowError):
             return f"{self.value}"
 
@@ -114,13 +114,14 @@ def get_crystal_system(spacegroup_str: str) -> str:
         data = enc.get(clean_sg) or enc.get(clean_sg.replace(" ", ""))
         if data and "point_group" in data and data["point_group"] in pg_map:
             return str(pg_map[data["point_group"]]).lower()
-    except Exception:
-        pass
+    except (ImportError, KeyError, TypeError, ValueError) as exc:
+        logger.debug("SYMM_DATA lookup skipped for %r: %s", clean_sg, exc)
 
     try:
         from pymatgen.symmetry.groups import SpaceGroup
+
         return SpaceGroup(clean_sg).crystal_system.lower()
-    except Exception:
+    except (ImportError, KeyError, TypeError, ValueError):
         return "triclinic"
 
 
@@ -135,17 +136,16 @@ class PhaseParams:
     gamma: ValueWithError | None = None
     Volume: ValueWithError | None = None
     Weight_Percentage: ValueWithError | None = None
+    # Молярная масса одной формульной единицы (M_cell / Z), приведённая парсерами.
     FormulaMass: ValueWithError | None = None
     SpaceGroup: str | None = None
 
     def get_volume_with_error(self) -> ValueWithError | None:
-        """
-        Рассчитывает погрешность объема, используя pymatgen для определения симметрии
-        и uncertainties для строгого распространения ошибок (аналог методики IUCr).
-        """
-        from uncertainties import ufloat  # type: ignore
-        import uncertainties.umath as um  # type: ignore
+        """Рассчитывает погрешность объёма через pymatgen и uncertainties (методика IUCr)."""
         import warnings
+
+        import uncertainties.umath as um
+        from uncertainties import ufloat
 
         if not all([self.a, self.b, self.c, self.alpha, self.beta, self.gamma]) or not self.SpaceGroup:
             return self.Volume
@@ -167,7 +167,7 @@ class PhaseParams:
             ua = ufloat(self.a.value, self.a.error or 0.0)
             ub = ufloat(self.b.value, self.b.error or 0.0)
             uc = ufloat(self.c.value, self.c.error or 0.0)
-            
+
             uar = um.radians(ufloat(self.alpha.value, self.alpha.error or 0.0))
             ubr = um.radians(ufloat(self.beta.value, self.beta.error or 0.0))
             ugr = um.radians(ufloat(self.gamma.value, self.gamma.error or 0.0))
@@ -179,19 +179,36 @@ class PhaseParams:
             elif system == "tetragonal":
                 b_eff, c_eff = ua, uc
                 ar_eff, br_eff, gr_eff = math.radians(90), math.radians(90), math.radians(90)
-            elif system == "hexagonal" or system == "trigonal":
-                # Для гексагональной b=a, gamma=120
+            elif system == "hexagonal":
                 b_eff, c_eff = ua, uc
                 ar_eff, br_eff = math.radians(90), math.radians(90)
                 gr_eff = math.radians(120)
+            elif system == "trigonal":
+                is_rhombohedral = (
+                    math.isclose(self.a.value, self.c.value, rel_tol=1e-4)
+                    and not math.isclose(self.alpha.value, 90.0, abs_tol=1e-2)
+                )
+                if is_rhombohedral:
+                    b_eff, c_eff = ua, ua
+                    ar_eff, br_eff, gr_eff = uar, uar, uar
+                else:
+                    b_eff, c_eff = ua, uc
+                    ar_eff, br_eff = math.radians(90), math.radians(90)
+                    gr_eff = math.radians(120)
             elif system == "orthorhombic":
                 b_eff, c_eff = ub, uc
                 ar_eff, br_eff, gr_eff = math.radians(90), math.radians(90), math.radians(90)
             elif system == "monoclinic":
-                # Обычно фиксированы alpha=gamma=90, beta уточняется
                 b_eff, c_eff = ub, uc
-                ar_eff, gr_eff = math.radians(90), math.radians(90)
-                br_eff = ubr
+                if not math.isclose(self.gamma.value, 90.0, abs_tol=1e-2):
+                    ar_eff, br_eff = math.radians(90), math.radians(90)
+                    gr_eff = ugr
+                elif not math.isclose(self.alpha.value, 90.0, abs_tol=1e-2):
+                    br_eff, gr_eff = math.radians(90), math.radians(90)
+                    ar_eff = uar
+                else:
+                    ar_eff, gr_eff = math.radians(90), math.radians(90)
+                    br_eff = ubr
             else: # triclinic
                 b_eff, c_eff = ub, uc
                 ar_eff, br_eff, gr_eff = uar, ubr, ugr
@@ -200,14 +217,14 @@ class PhaseParams:
             # V = abc * sqrt(1 - cos^2a - cos^2b - cos^2g + 2*cosa*cosb*cosg)
             ca, cb, cg = um.cos(ar_eff), um.cos(br_eff), um.cos(gr_eff)
             term = 1 - ca**2 - cb**2 - cg**2 + 2*ca*cb*cg
-            
+
             # Мы используем значение объема из HSP, но погрешность берем из расчета
             u_vol = ua * b_eff * c_eff * um.sqrt(term)
-            
+
             err = u_vol.std_dev
             if err == 0.0:
                 err = None
-                
+
             return ValueWithError(self.Volume.value if self.Volume else u_vol.nominal_value, err)
 
 
@@ -226,7 +243,7 @@ class InsetSettings:
 
     Args:
         xlim:             Диапазон 2θ (в градусах) для отображения на врезке.
-        bounds:           Координаты и размеры врезки (x0, y0, width, height) 
+        bounds:           Координаты и размеры врезки (x0, y0, width, height)
                           в относительных единицах осей основного графика (от 0.0 до 1.0).
                           x0, y0 — положение левого нижнего угла;
                           width, height — относительные ширина и высота.
@@ -238,6 +255,7 @@ class InsetSettings:
         show_xticks:      Флаг отображения делений (тиков) по оси X на врезке.
         ymax_offset:      Дополнительный вертикальный зазор над пиками по оси Y на врезке.
     """
+
     xlim: tuple[float, float]
     bounds: tuple[float, float, float, float] = (0.5, 0.45, 0.45, 0.45)
     show_diff: bool = False
@@ -273,54 +291,50 @@ class Diffractogram:
     sigma: np.ndarray | None = None
 
     def calculate_mole_percentages(self) -> dict[str, ValueWithError]:
-        """
-        Рассчитывает мольные проценты фаз на основе весовых процентов и их формульных масс,
-        используя uncertainties для строгого распространения погрешностей.
-        
+        """Рассчитывает мольные проценты фаз по весовым долям и формульным массам.
+
         Returns:
             Словарь {phase_id: ValueWithError} с мольными процентами.
-            Если пересчет невозможен (например, не задана формульная масса хотя бы для одной
-            фазы с весовым процентом), возвращает пустой словарь.
+            Если пересчёт невозможен, возвращает пустой словарь.
         """
         import warnings
-        from uncertainties import ufloat  # type: ignore
-        
+
+        from uncertainties import ufloat
+
         # Собираем фазы, у которых есть весовой процент
-        target_phases = []
-        for phase in self.phases:
-            if phase.params and phase.params.Weight_Percentage is not None:
-                target_phases.append(phase)
-                
+        target_phases = [
+            phase
+            for phase in self.phases
+            if phase.params and phase.params.Weight_Percentage is not None
+        ]
         if not target_phases:
             return {}
-            
+
         # Проверяем, что у всех этих фаз есть FormulaMass
         for phase in target_phases:
             if not phase.params or phase.params.FormulaMass is None:
                 return {}
-                
+
         with warnings.catch_warnings():
             # Подавляем предупреждение о std_dev=0 для формульных масс / весов без погрешности
             warnings.filterwarnings("ignore", category=UserWarning, message=".*std_dev==0.*")
 
-            # Создаем ufloat переменные для весовых долей и рассчитываем моли
             u_moles = {}
             for phase in target_phases:
-                assert phase.params is not None
+                if phase.params is None:
+                    continue
                 w = phase.params.Weight_Percentage
                 m = phase.params.FormulaMass
-                assert w is not None
-                assert m is not None
-                
+                if w is None or m is None:
+                    continue
                 u_w = ufloat(w.value, w.error or 0.0)
                 u_m = ufloat(m.value, m.error or 0.0)
-                
                 u_moles[phase.phase_id] = u_w / u_m
-                
+
             total_moles = sum(u_moles.values())
             if total_moles.nominal_value == 0.0:
                 return {}
-                
+
             result = {}
             for phase_id, u_mol in u_moles.items():
                 u_pct = (u_mol / total_moles) * 100.0
@@ -328,7 +342,7 @@ class Diffractogram:
                 if err == 0.0:
                     err = None
                 result[phase_id] = ValueWithError(u_pct.nominal_value, err)
-                
+
             return result
 
 

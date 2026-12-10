@@ -3,7 +3,7 @@
 Логика работает через те же модели и build_figure — GUI лишь управляет ими.
 
 Архитектурный паттерн: MVP / MVC
-  Model  → xrdplot.models (XRDData, PlotSettings, …)
+  Model  → xrdplot.models (Diffractogram, PhaseParams, …) и xrdplot.render (Settings)
   View   → MainWindow + встроенный FigureCanvas
   Presenter/Controller → будет здесь
 """

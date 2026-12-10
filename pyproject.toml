@@ -44,3 +44,101 @@ dev = [
     "sphinx>=9.0.4",
     "sphinx-autodoc-typehints>=3.6.1",
 ]
+
+[tool.deptry.package_module_name_map]
+PyQt6 = "PyQt6"
+
+[tool.deptry.per_rule_ignores]
+# dev optional-dependencies group contains CLI tools (pytest, mypy, ruff)
+DEP002 = ["pytest", "mypy", "ruff"]
+
+[tool.mypy]
+python_version = "3.11"
+warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = ["PyQt6.*", "pymatgen.*", "uncertainties.*"]
+ignore_missing_imports = true
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = ["web", "docs"]
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    # Q000: single-quotes check; existing codebase uses single quotes consistently across render/plot/parser
+    "Q000",
+    # COM812: trailing-comma check; conflicts with Ruff formatter
+    "COM812",
+    # RUF001: ambiguous-unicode-character-string; Russian scientific UI strings and math symbols (×, θ, α, σ)
+    "RUF001",
+    # RUF002: ambiguous-unicode-character-docstring; Russian docstrings contain Cyrillic lookalikes and Greek letters
+    "RUF002",
+    # RUF003: ambiguous-unicode-character-comment; Russian comments contain Cyrillic letters and en-dashes
+    "RUF003",
+    # E501: line-too-long; scientific comments and Cyrillic docstrings exceed 88/120 chars cleanly
+    "E501",
+    # PLR2004: magic-value-comparison; binary HPF offsets and crystallographic constants (90.0, 120.0, 100.0) are domain literals
+    "PLR2004",
+    # FBT001: boolean-type-hint-positional-argument; public Settings/Plot API preserves keyword-or-positional bool flags
+    "FBT001",
+    # FBT002: boolean-default-value-positional-argument; public Settings/Plot API preserves backward-compatible defaults
+    "FBT002",
+    # PLC0415: import-outside-top-level; deliberate lazy imports for optional PyQt6, pymatgen, uncertainties, and subprocess
+    "PLC0415",
+    # EM102: f-string-in-exception; concise inline error messages in parser exceptions are readable without extra variables
+    "EM102",
+    # TRY003: raise-vanilla-args; inline error messages in HpfFormatError/ValueError match module conventions
+    "TRY003",
+    # TRY300: try-consider-else; direct return inside try blocks avoids unnecessary indentation in parsers
+    "TRY300",
+    # TRY400: error-instead-of-exception; pandoc CLI failures log brief user messages without noisy stacktraces
+    "TRY400",
+    # C901: complex-structure; binary parser and multi-panel layout functions follow sequential Rietveld structure
+    "C901",
+    # PLR0911/PLR0912/PLR0913/PLR0915: complexity/argument limits exceeded by Plot/Settings public signatures and parsers
+    "PLR0911", "PLR0912", "PLR0913", "PLR0915",
+    # D101/D102/D104/D107: dataclass fields, internal Plot methods, and package __init__ files rely on type annotations
+    "D101", "D102", "D104", "D107",
+    # D200/D205/D212: Russian docstrings use multiline opening/closing quotes in existing modules
+    "D200", "D205", "D212",
+    # TC001/TC002/TC003: typing-only imports kept concrete where modules run without postponed evaluation or inspect types
+    "TC001", "TC002", "TC003",
+    # ANN003: missing-type-kwargs; matplotlib legend pass-through **kwargs accepts untyped matplotlib options
+    "ANN003",
+    # ANN401: any-type; matplotlib canvas/renderer event callbacks lack strict public stubs
+    "ANN401",
+    # S603: subprocess-without-shell-equals-true; pandoc invocations pass explicit argument lists with shell=False
+    "S603",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*.py" = [
+    # S101: assert statements are the native pytest verification idiom
+    "S101",
+    # INP001: tests directory intentionally omits __init__.py (pytest uses pythonpath = ["."])
+    "INP001",
+    # D100/D103/D104: test modules and test functions do not require exhaustive docstrings
+    "D100", "D103", "D104",
+    # ANN001/ANN201/ANN202: pytest fixtures and test cases omit boilerplate type annotations
+    "ANN001", "ANN201", "ANN202",
+]
+"scripts/*.py" = [
+    # INP001: example user scripts directory is intentionally not a Python package
+    "INP001",
+    # D100: standalone example scripts do not require module docstrings
+    "D100",
+]
+"xrdplot/gui/app.py" = [
+    # T201: CLI fallback prints installation hint when optional PyQt6 is absent
+    "T201",
+]
+"xrdplot/colors.py" = [
+    # PLW0603: global-statement; module-level color cycle singleton reset() mutates _cycle
+    "PLW0603",
+]

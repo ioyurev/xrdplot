@@ -14,7 +14,7 @@ def test_plus_minus_uses_the_error_digit_count():
 
 def test_compact_follows_iucr_notation():
     assert ValueWithError(33.41, 0.4).to_compact() == "33.4(4)"
-    assert ValueWithError(330.0, 40.0).to_compact() == "330(4)"
+    assert ValueWithError(330.0, 40.0).to_compact() == "330(40)"
 
 
 def test_compact_keeps_one_digit_when_error_rounds_up_to_one():

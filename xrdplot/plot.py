@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Callable, NamedTuple, cast
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import numpy as np
 from matplotlib.axes import Axes
@@ -28,19 +29,19 @@ class LayoutParams(NamedTuple):
 def parse_outside_legend_loc(loc: str, offset: float = 0.02) -> tuple[tuple[float, float], str] | None:
     """Парсит строку положения легенды снаружи ('outside <side> <align>' или 'outside <align> <side>')
     и возвращает кортеж (bbox_to_anchor, real_loc).
-    
+
     Поддерживает стандартный синтаксис matplotlib 3.11+.
     """
     if not isinstance(loc, str) or not loc.startswith('outside'):
         return None
-        
+
     parts = loc.split()
     if len(parts) < 3:
         return None
-        
+
     # Игнорируем слово 'outside' и приводим к нижнему регистру
     w1, w2 = parts[1].lower(), parts[2].lower()
-    
+
     sides = {'left', 'right', 'upper', 'lower'}
     if w1 in sides:
         side, align = w1, w2
@@ -48,43 +49,43 @@ def parse_outside_legend_loc(loc: str, offset: float = 0.02) -> tuple[tuple[floa
         side, align = w2, w1
     else:
         return None
-        
+
     if side == 'right':
         x = 1.0 + offset
         if align == 'upper':
             return (x, 1.0), 'upper left'
-        elif align == 'center':
+        if align == 'center':
             return (x, 0.5), 'center left'
-        elif align == 'lower':
+        if align == 'lower':
             return (x, 0.0), 'lower left'
-            
+
     elif side == 'left':
         x = -offset - 0.22
         if align == 'upper':
             return (x, 1.0), 'upper right'
-        elif align == 'center':
+        if align == 'center':
             return (x, 0.5), 'center right'
-        elif align == 'lower':
+        if align == 'lower':
             return (x, 0.0), 'lower right'
-            
+
     elif side == 'upper':
         y = 1.0 + offset
         if align == 'left':
             return (0.0, y), 'lower left'
-        elif align == 'center':
+        if align == 'center':
             return (0.5, y), 'lower center'
-        elif align == 'right':
+        if align == 'right':
             return (1.0, y), 'lower right'
-            
+
     elif side == 'lower':
         y = -offset
         if align == 'left':
             return (0.0, y), 'upper left'
-        elif align == 'center':
+        if align == 'center':
             return (0.5, y), 'upper center'
-        elif align == 'right':
+        if align == 'right':
             return (1.0, y), 'upper right'
-            
+
     return None
 
 
@@ -138,10 +139,11 @@ class Plot:
                 f'sigma has shape {sigma.shape}, but the profile has {obs.shape}'
             )
         calc = diffractogram.i_calc.copy().astype(float)
-        if diffractogram.i_bkg is not None:
-            bkg = diffractogram.i_bkg.copy().astype(float)
-        else:
-            bkg = np.zeros_like(obs)
+        bkg = (
+            diffractogram.i_bkg.copy().astype(float)
+            if diffractogram.i_bkg is not None
+            else np.zeros_like(obs)
+        )
 
         if subtract_background:
             if diffractogram.i_bkg is not None:
@@ -319,9 +321,9 @@ class Plot:
         layout = self.calculate_layout(show_diff=show_diff, show_bragg=show_bragg)
         span = layout.max_height - layout.depth_below
         margin = span * 0.05
-        
+
         y_top = layout.max_height + (self.diffractogram.ymax_offset if self.diffractogram.ymax_offset is not None else margin)
-        
+
         self.ax.set_ylim(
             bottom=layout.depth_below - margin,
             top=y_top,
@@ -334,15 +336,19 @@ class Plot:
         elif self.diffractogram.title:
             lines.append(self.diffractogram.title)
 
-        if show_rwp and self.diffractogram.stats and self.diffractogram.stats.Rwp:
-            if self.diffractogram.stats.Rwp.value > 0:
-                lines.append(f'$R_{{wp}}={self.diffractogram.stats.Rwp.to_sig_figs(2)}\\%$')
+        if (
+            show_rwp
+            and self.diffractogram.stats
+            and self.diffractogram.stats.Rwp
+            and self.diffractogram.stats.Rwp.value > 0
+        ):
+            lines.append(f'$R_{{wp}}={self.diffractogram.stats.Rwp.to_sig_figs(2)}\\%$')
         if lines:
             self.ax.text(
                 0.02, 0.95, '\n'.join(lines),
                 transform=self.ax.transAxes,
                 va='top', ha='left',
-                bbox=dict(facecolor='white', alpha=0.85, edgecolor='none', pad=1.0),
+                bbox={'facecolor': 'white', 'alpha': 0.85, 'edgecolor': 'none', 'pad': 1.0},
                 zorder=10,
             )
 
@@ -367,11 +373,15 @@ class Plot:
                 Line2D([0], [0], color=phase.color, linewidth=0, label=label)
             )
 
-        if show_rwp and self.diffractogram.stats and self.diffractogram.stats.Rwp:
-            if self.diffractogram.stats.Rwp.value > 0:
-                handles.append(
-                    Line2D([0], [0], color='none', label=f'$R_{{wp}}={self.diffractogram.stats.Rwp.to_sig_figs(2)}\\%$')
-                )
+        if (
+            show_rwp
+            and self.diffractogram.stats
+            and self.diffractogram.stats.Rwp
+            and self.diffractogram.stats.Rwp.value > 0
+        ):
+            handles.append(
+                Line2D([0], [0], color='none', label=f'$R_{{wp}}={self.diffractogram.stats.Rwp.to_sig_figs(2)}\\%$')
+            )
 
         if not handles:
             return
@@ -402,7 +412,7 @@ class Plot:
             **kwargs,
         )
         n = len(self.diffractogram.phases)
-        for text, handle in zip(legend.get_texts()[:n], handles[:n]):
+        for text, handle in zip(legend.get_texts()[:n], handles[:n], strict=True):
             text.set_color(handle.get_color())
 
     def make_room_for_legend(self, gap_frac: float = 0.05, renderer: Any = None) -> None:

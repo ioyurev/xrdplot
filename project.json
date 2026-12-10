@@ -1,0 +1,100 @@
+{
+	"title": "xrdplot — визуализация дифрактограмм XRD, разностных кривых Ритвельда и таблиц DOCX",
+	"always_ignore": [
+		".gitignore",
+		"hsp-export/.gitignore",
+		"hsp-export/.gitattributes",
+		"CLAUDE.md",
+		"uv.lock",
+		".python-version",
+		"web/node_modules/**",
+		"web/dist/**",
+		"web/package-lock.json",
+		"web/public/fonts/*.ttf"
+	],
+	"priority_patterns": [
+		"AGENTS.md",
+		"README.md",
+		"xrdplot/__init__.py",
+		"xrdplot/models.py",
+		"xrdplot/render.py"
+	],
+	"categories": [
+		{
+			"name": "xrdplot: документация и руководство",
+			"patterns": ["AGENTS.md", "README.md", "docs/**"],
+			"default": false,
+			"description": "Описание библиотеки xrdplot, Sphinx-документация API и контракт агента",
+			"tags": ["project", "docs"]
+		},
+		{
+			"name": "xrdplot: ядро рендеринга, таблицы DOCX и GUI",
+			"patterns": ["xrdplot/**"],
+			"default": false,
+			"description": "Доменные модели XRD, парсеры, построение графиков Matplotlib, генерация таблиц DOCX/Lua и GUI",
+			"tags": ["project", "programming"]
+		},
+		{
+			"name": "xrdplot: примеры и экспорт HighScore Plus",
+			"patterns": [
+				"scripts/*.py",
+				"hsp-export/README.md",
+				"hsp-export/export_data.pas"
+			],
+			"default": false,
+			"description": "Примеры пользовательских скриптов построения фигур и Pascal-скрипт экспорта из HighScore Plus",
+			"tags": ["project", "programming"]
+		},
+		{
+			"name": "xrdplot: тесты",
+			"patterns": ["tests/*.py"],
+			"default": false,
+			"description": "Модульные тесты парсера, моделей, отрисовки и форматирования таблиц DOCX",
+			"tags": ["project", "tests"]
+		},
+		{
+			"name": "xrdplot: сборка и конфигурация",
+			"patterns": ["pyproject.toml"],
+			"default": false,
+			"description": "Манифест пакета pyproject.toml и зависимостей",
+			"tags": ["project", "config"]
+		},
+		{
+			"name": "xrdplot: веб-приложение (конфигурация и код)",
+			"patterns": [
+				"web/index.html",
+				"web/package.json",
+				"web/tsconfig.json",
+				"web/vite.config.ts",
+				"web/src/main.tsx",
+				"web/src/App.tsx",
+				"web/src/styles.css",
+				"web/src/core/models.ts",
+				"web/src/core/crystallography.ts",
+				"web/src/core/hpfParser.ts",
+				"web/src/core/txtParser.ts",
+				"web/src/core/layout.ts",
+				"web/src/core/mathText.tsx",
+				"web/src/core/tableExport.ts",
+				"web/src/core/figureExport.ts",
+				"web/src/components/XrdFigureSvg.tsx",
+				"web/public/fonts/dejavu-license.txt",
+				".github/workflows/deploy-pages.yml"
+			],
+			"default": false,
+			"description": "Веб-приложение GitHub Pages для визуализации .hpf и экспорта рисунков и таблиц",
+			"tags": ["project", "programming"]
+		},
+		{
+			"name": "xrdplot: веб-приложение (тесты)",
+			"patterns": [
+				"web/src/core/parsers.test.ts",
+				"web/src/core/layout.test.ts",
+				"web/src/core/export.test.ts"
+			],
+			"default": false,
+			"description": "Модульные тесты Vitest для кристаллографии, компоновки, экспорта и клиентских парсеров .hpf / .txt",
+			"tags": ["project", "tests"]
+		}
+	]
+}

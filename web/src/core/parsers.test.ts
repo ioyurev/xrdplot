@@ -1,0 +1,307 @@
+import { zlibSync } from 'fflate';
+import { describe, expect, it } from 'vitest';
+import {
+  SPACE_GROUP_SYMBOLS_230,
+  calculateMolePercentages,
+  formatCellParametersLines,
+  formatSpaceGroupLatex,
+  inferFormulaUnitsZ,
+} from './crystallography';
+import { HpfFormatError, parseHpfBuffer } from './hpfParser';
+import { Phase, formatValueCompact } from './models';
+import { parseDiffractogramBuffer, parseHspTxtBuffer } from './txtParser';
+
+function pushU32(out: number[], val: number): void {
+  const b = new ArrayBuffer(4);
+  new DataView(b).setUint32(0, val, true);
+  out.push(...new Uint8Array(b));
+}
+
+function pushI32(out: number[], val: number): void {
+  const b = new ArrayBuffer(4);
+  new DataView(b).setInt32(0, val, true);
+  out.push(...new Uint8Array(b));
+}
+
+function pushF64(out: number[], val: number): void {
+  const b = new ArrayBuffer(8);
+  new DataView(b).setFloat64(0, val, true);
+  out.push(...new Uint8Array(b));
+}
+
+function pushZeros(out: number[], count: number): void {
+  for (let i = 0; i < count; i += 1) out.push(0);
+}
+
+function pushLStr(out: number[], text: string): void {
+  pushU32(out, text.length);
+  for (let i = 0; i < text.length; i += 1) {
+    out.push(text.charCodeAt(i) & 0xff);
+  }
+}
+
+function pushTRef(out: number[], label: string, value: number, err = 0): void {
+  const buf = new Uint8Array(68);
+  const dv = new DataView(buf.buffer);
+  dv.setFloat64(5, value, true);
+  dv.setFloat64(13, err, true);
+  out.push(...buf);
+  pushLStr(out, label);
+}
+
+function pushAtom(out: number[], element: string, wyckoff: string, sof = 1): void {
+  pushTRef(out, 'X', 0);
+  pushTRef(out, 'Y', 0);
+  pushTRef(out, 'Z', 0);
+  pushZeros(out, 4);
+  pushTRef(out, 'Biso', 0.5);
+  pushTRef(out, 'Sof', sof);
+  pushLStr(out, `${element}1`);
+  pushLStr(out, element);
+  pushZeros(out, 8);
+  pushLStr(out, wyckoff);
+  for (let i = 0; i < 6; i += 1) pushTRef(out, `B${i}`, 0);
+}
+
+function buildSyntheticHpf(withRefinement: boolean): ArrayBuffer {
+  const out: number[] = [];
+  pushU32(out, 6);
+  for (const s of ['SampleDoc', 'sample.hpf', 'HighScore Plus', '3.0.5']) {
+    pushLStr(out, s);
+  }
+  out.push(0); // no BMP
+  pushZeros(out, 187);
+  pushU32(out, 1);
+  pushLStr(out, 'Init');
+  pushZeros(out, 2);
+  pushLStr(out, 'Dataset_A');
+
+  // 2 peaks for UniqueID=1
+  pushZeros(out, 10);
+  pushU32(out, 2);
+  for (const pos of [26.64, 50.14]) {
+    const pk = new Uint8Array(192);
+    const dv = new DataView(pk.buffer);
+    dv.setFloat64(14, pos, true);
+    dv.setInt32(164, 1, true);
+    out.push(...pk);
+  }
+
+  // Scan header 201B + 3 points
+  const hdr = new Uint8Array(201);
+  const hdv = new DataView(hdr.buffer);
+  hdv.setFloat64(4, 1.5406, true);
+  hdv.setInt32(189, 3, true);
+  out.push(...hdr);
+
+  for (const [xi, oi, ci, bi] of [
+    [20.0, 100.0, 98.0, 10.0],
+    [20.02, 250.0, 245.0, 10.0],
+    [20.04, 120.0, 118.0, 10.0],
+  ]) {
+    pushI32(out, 1);
+    pushF64(out, bi);
+    pushF64(out, ci);
+    pushF64(out, 1.0);
+    pushF64(out, 0.0);
+    out.push(1, 1, 1, 0, 1, 0);
+    pushF64(out, oi);
+    pushF64(out, xi);
+    pushF64(out, 0.0);
+  }
+
+  if (withRefinement) {
+    pushZeros(out, 112);
+    pushLStr(out, 'Author');
+    pushLStr(out, 'source.asc');
+    pushZeros(out, 182);
+    pushTRef(out, 'Zero Shift', 0.01, 0.001);
+    pushTRef(out, 'Specimen Displacement', 0.0);
+
+    const postSd = new Uint8Array(170);
+    const pdv = new DataView(postSd.buffer);
+    pdv.setFloat64(12, 4.2, true);
+    pdv.setFloat64(20, 5.8, true);
+    pdv.setFloat64(28, 3.1, true);
+    pdv.setFloat64(36, 3.5, true);
+    out.push(...postSd);
+    pushTRef(out, 'Profile Fit Shape 3 Right', 0);
+
+    const phHdr = new Uint8Array(36);
+    new DataView(phHdr.buffer).setInt32(32, 1, true);
+    out.push(...phHdr);
+
+    pushTRef(out, 'SiO2 Scale Factor', 0.002, 0.0001);
+    pushZeros(out, 4);
+    for (const [k, v, e] of [
+      ['a', 4.913, 0.001],
+      ['b', 4.913, 0.001],
+      ['c', 5.405, 0.002],
+      ['alpha', 90.0, 0.0],
+      ['beta', 90.0, 0.0],
+      ['gamma', 120.0, 0.0],
+    ] as const) {
+      pushTRef(out, k, v, e);
+    }
+
+    const atomHdr = new Uint8Array(42);
+    new DataView(atomHdr.buffer).setInt32(34, 2, true);
+    out.push(...atomHdr);
+    pushAtom(out, 'Si', '3a', 1.0);
+    pushZeros(out, 30);
+    pushAtom(out, 'O', '6c', 1.0);
+
+    pushTRef(out, 'SiO2 Roughness', 0);
+    const tail = new Uint8Array(49);
+    new DataView(tail.buffer).setFloat64(41, 2.45, true);
+    out.push(...tail);
+    pushLStr(out, 'SiO2');
+    pushZeros(out, 28);
+    pushLStr(out, 'Silicon oxide');
+    pushZeros(out, 8);
+    pushLStr(out, 'Si3 O6');
+    pushLStr(out, 'SiO2');
+    const uidBlk = new Uint8Array(109);
+    const udv = new DataView(uidBlk.buffer);
+    udv.setInt32(97, 1, true);
+    udv.setInt32(105, 15400, true);
+    out.push(...uidBlk);
+  }
+
+  return zlibSync(new Uint8Array(out)).buffer as ArrayBuffer;
+}
+
+describe('crystallography & models', () => {
+  it('contains all 230 space groups', () => {
+    expect(SPACE_GROUP_SYMBOLS_230).toHaveLength(230);
+    expect(SPACE_GROUP_SYMBOLS_230[0]).toBe('P 1');
+    expect(SPACE_GROUP_SYMBOLS_230[229]).toBe('I a -3 d');
+  });
+
+  it('formats large ESDs and axial space groups properly', () => {
+    expect(formatValueCompact({ value: 330, error: 40 })).toBe('330(40)');
+    expect(formatValueCompact({ value: 6.67, error: 0.96 })).toBe('7(1)');
+    expect(formatSpaceGroupLatex('P 4 3 2')).toBe('$P432$');
+    expect(formatSpaceGroupLatex('P 32 2 1')).toBe('$P3_{2}21$');
+    expect(formatSpaceGroupLatex('I a -3')).toBe('$Ia\\bar{3}$');
+  });
+
+  it('computes Z and mole percentages consistently', () => {
+    expect(inferFormulaUnitsZ({ La: 80, Se: 112, O: 8 })).toBe(8);
+    const phases: Phase[] = [
+      {
+        phaseId: 'A',
+        angles: [],
+        prettyName: 'A',
+        color: '#000',
+        params: {
+          RBragg: null,
+          a: null,
+          b: null,
+          c: null,
+          alpha: null,
+          beta: null,
+          gamma: null,
+          Volume: null,
+          Weight_Percentage: { value: 50, error: null },
+          FormulaMass: { value: 100, error: null },
+          SpaceGroup: 'P 1',
+          inferredZ: 1,
+        },
+      },
+      {
+        phaseId: 'B',
+        angles: [],
+        prettyName: 'B',
+        color: '#111',
+        params: {
+          RBragg: null,
+          a: null,
+          b: null,
+          c: null,
+          alpha: null,
+          beta: null,
+          gamma: null,
+          Volume: null,
+          Weight_Percentage: { value: 50, error: null },
+          FormulaMass: { value: 100, error: null },
+          SpaceGroup: 'P 1',
+          inferredZ: 1,
+        },
+      },
+    ];
+    const moles = calculateMolePercentages(phases);
+    expect(moles.get('A')?.value).toBeCloseTo(50, 6);
+    expect(moles.get('B')?.value).toBeCloseTo(50, 6);
+  });
+
+  it('renders triclinic P1 with all 6 parameters', () => {
+    const lines = formatCellParametersLines({
+      RBragg: null,
+      a: { value: 4.11, error: 0.01 },
+      b: { value: 4.12, error: 0.01 },
+      c: { value: 7.19, error: 0.01 },
+      alpha: { value: 90, error: 0.2 },
+      beta: { value: 90, error: 0.3 },
+      gamma: { value: 120, error: 0.1 },
+      Volume: null,
+      Weight_Percentage: null,
+      FormulaMass: null,
+      SpaceGroup: 'P 1',
+    });
+    expect(lines).toHaveLength(6);
+  });
+});
+
+describe('HPF and TXT parsers', () => {
+  it('parses synthetic HPF with full refinement', () => {
+    const buf = buildSyntheticHpf(true);
+    const diff = parseDiffractogramBuffer(buf, 'sample.hpf');
+    expect(diff.x).toEqual([20.0, 20.02, 20.04]);
+    expect(diff.stats?.Rwp?.value).toBeCloseTo(5.8, 6);
+    expect(diff.phases).toHaveLength(1);
+    expect(diff.phases[0].phaseId).toBe('SiO2');
+    expect(diff.phases[0].angles).toEqual([26.64, 50.14]);
+    expect(diff.phases[0].params?.SpaceGroup).toBe('P 32 2 1');
+    expect(diff.phases[0].params?.inferredZ).toBe(3);
+    expect(diff.phases[0].params?.FormulaMass?.value).toBeCloseTo(60.084, 2);
+  });
+
+  it('parses raw HPF scan without refinement', () => {
+    const buf = buildSyntheticHpf(false);
+    const diff = parseHpfBuffer(buf, 'raw.hpf');
+    expect(diff.x).toHaveLength(3);
+    expect(diff.phases).toHaveLength(0);
+    expect(diff.stats).toBeNull();
+  });
+
+  it('throws HpfFormatError on invalid bytes', () => {
+    const bad = new TextEncoder().encode('invalid').buffer;
+    expect(() => parseHpfBuffer(bad, 'bad.hpf')).toThrow(HpfFormatError);
+  });
+
+  it('parses HSP export txt with ObservedESD and Z normalization', () => {
+    const txt = [
+      '[GLOBAL_PARAMETERS]',
+      'Rwp: 5.77 +- 0.10',
+      '',
+      '[PHASES]',
+      'Title\tFormula\tSpaceGroup\tWeight_Percentage\tFormulaMass\ta\tb\tc\talpha\tbeta\tgamma\tVolume',
+      'SiO2\tSi3.00 O6.00\tP 32 2 1\t100.0\t180.25\t4.913 +- 0.001\t4.913 +- 0.001\t5.405 +- 0.002\t90\t90\t120\t113.0',
+      '',
+      '[DATA_POINTS]',
+      'Position\tObserved\tCalculated\tBackground\tObservedESD',
+      '20.0\t100\t98\t10\t10.0',
+      '20.02\t121\t120\t10\t11.0',
+      '',
+      '[PEAKS]',
+      'Position\tAssignment',
+      '26.64\tSiO2',
+    ].join('\n');
+    const buf = new TextEncoder().encode(txt).buffer;
+    const diff = parseHspTxtBuffer(buf, 'sample_XRD_Export.txt');
+    expect(diff.sigma).toEqual([10.0, 11.0]);
+    expect(diff.phases[0].params?.inferredZ).toBe(3);
+    expect(diff.phases[0].params?.FormulaMass?.value).toBeCloseTo(180.25 / 3, 5);
+  });
+});

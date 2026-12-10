@@ -116,3 +116,21 @@ def test_incomplete_esd_column_is_dropped_as_a_whole(tmp_path, caplog):
     assert diff.x.size == 3
     assert diff.sigma is None
     assert any("ObservedESD" in record.message for record in caplog.records)
+
+
+def test_formula_mass_is_normalized_by_formula_units_z(tmp_path):
+    """FormulaMass элементарной ячейки делится на число формульных единиц Z из колонки Formula."""
+    text = EXPORT.replace(
+        "Title\tRBragg\ta",
+        "Title\tFormula\tRBragg\ta",
+    ).replace(
+        "SmS\t1.20 +- 0.10\t5.970",
+        "SmS\tSm4.00 S4.00\t1.20 +- 0.10\t5.970",
+    ).replace(
+        "\t184.0\tFm-3m",
+        "\t736.0\tFm-3m",
+    )
+    diff = parse_hsp_export(_write(tmp_path, text))
+    assert diff.phases[0].params is not None
+    assert diff.phases[0].params.FormulaMass is not None
+    assert diff.phases[0].params.FormulaMass.value == pytest.approx(184.0)

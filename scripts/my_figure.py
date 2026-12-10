@@ -1,5 +1,6 @@
-import xrdplot
 import matplotlib.pyplot as plt
+
+import xrdplot
 
 fig = xrdplot.build_figure(
     diffractograms=[

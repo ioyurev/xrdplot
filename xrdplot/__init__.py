@@ -1,28 +1,37 @@
 import logging
 
+from xrdplot.docx_utils import add_table_borders
+from xrdplot.hpf_parser import HpfFormatError, parse_hpf
 from xrdplot.models import (
-    ValueWithError,
-    RefinementStats,
-    PhaseParams,
-    Phase,
     Diffractogram,
     InsetSettings,
+    Phase,
+    PhaseParams,
+    RefinementStats,
+    ValueWithError,
 )
 from xrdplot.parser import parse_hsp_export
-from xrdplot.plot import Plot, LayoutParams
+from xrdplot.plot import LayoutParams, Plot
 from xrdplot.render import Settings, build_figure
 from xrdplot.table import format_space_group, generate_parameter_table
-from xrdplot.docx_utils import add_table_borders
 
 __all__ = [
-    'ValueWithError', 'RefinementStats', 'PhaseParams', 'Phase', 'Diffractogram',
+    'Diffractogram',
+    'HpfFormatError',
     'InsetSettings',
-    'parse_hsp_export',
-    'Plot', 'LayoutParams',
-    'Settings', 'build_figure',
-    'generate_parameter_table',
-    'format_space_group',
+    'LayoutParams',
+    'Phase',
+    'PhaseParams',
+    'Plot',
+    'RefinementStats',
+    'Settings',
+    'ValueWithError',
     'add_table_borders',
+    'build_figure',
+    'format_space_group',
+    'generate_parameter_table',
+    'parse_hpf',
+    'parse_hsp_export',
 ]
 
 __version__ = '0.5.0'

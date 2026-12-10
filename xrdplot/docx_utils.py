@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 import logging
-import os
-from pathlib import Path
 import re
 import zipfile
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +59,8 @@ def format_docx_tables(
             else:
                 tbl_pr = tbl_pr[:-10] + '<w:tblLayout w:type="autofit" />' + '</w:tblPr>'
 
-        if borders:
-            if "<w:tblBorders>" not in tbl_pr and "<w:tblBorders/>" not in tbl_pr:
-                tbl_pr = tbl_pr[:-10] + TBL_BORDERS_XML + '</w:tblPr>'
+        if borders and "<w:tblBorders>" not in tbl_pr and "<w:tblBorders/>" not in tbl_pr:
+            tbl_pr = tbl_pr[:-10] + TBL_BORDERS_XML + '</w:tblPr>'
 
         return tbl_pr
 
@@ -95,8 +93,8 @@ def format_docx_tables(
                         )
                     content = xml_text.encode("utf-8")
                 zout.writestr(item, content)
-        os.replace(temp_path, p)
-    except Exception as exc:
+        temp_path.replace(p)
+    except (zipfile.BadZipFile, OSError, KeyError, UnicodeDecodeError) as exc:
         if temp_path.exists():
             temp_path.unlink()
         logger.warning("Failed to format tables in %s: %s", p, exc)

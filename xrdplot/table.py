@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import logging
 import math
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -18,34 +18,73 @@ logger = logging.getLogger(__name__)
 
 
 def _format_cell_parameters(p: PhaseParams) -> str:
-    """Форматирует параметры ячейки с единицами измерения и переносом каждого параметра на новую строку."""
+    """Форматирует независимые параметры ячейки строго по 7 сингониям (Таблица 3.1 Мюллера)."""
     if not p:
         return ""
 
-    a_val = p.a.value if p.a else None
-    b_val = p.b.value if p.b else None
-    c_val = p.c.value if p.c else None
+    from xrdplot.models import get_crystal_system
 
-    parts = []
-    if p.a:
-        parts.append(f"*a* = {p.a.to_compact()} Å")
+    has_sg = bool(p.SpaceGroup and str(p.SpaceGroup).strip() not in ("", "N/A", "None"))
+    system = get_crystal_system(str(p.SpaceGroup)) if has_sg else None
 
-    # Отображаем b, только если оно физически отличается от a
-    if p.b:
-        if a_val is None or b_val is None or not math.isclose(b_val, a_val, abs_tol=1e-5):
-            parts.append(f"*b* = {p.b.to_compact()} Å")
-
-    # Отображаем c, только если оно физически отличается от a
-    if p.c:
-        if a_val is None or c_val is None or not math.isclose(c_val, a_val, abs_tol=1e-5):
+    parts: list[str] = []
+    if system == "cubic":
+        if p.a:
+            parts.append(f"*a* = {p.a.to_compact()} Å")
+    elif system in ("tetragonal", "hexagonal"):
+        if p.a:
+            parts.append(f"*a* = {p.a.to_compact()} Å")
+        if p.c:
             parts.append(f"*c* = {p.c.to_compact()} Å")
-
-    if p.alpha and p.alpha.error and p.alpha.error > 0:
-        parts.append(f"*α* = {p.alpha.to_compact()}°")
-    if p.beta and p.beta.error and p.beta.error > 0:
-        parts.append(f"*β* = {p.beta.to_compact()}°")
-    if p.gamma and p.gamma.error and p.gamma.error > 0:
-        parts.append(f"*γ* = {p.gamma.to_compact()}°")
+    elif system == "trigonal":
+        is_rhombohedral = (
+            p.a is not None
+            and p.c is not None
+            and p.alpha is not None
+            and math.isclose(p.a.value, p.c.value, rel_tol=1e-4)
+            and not math.isclose(p.alpha.value, 90.0, abs_tol=1e-2)
+        )
+        if p.a:
+            parts.append(f"*a* = {p.a.to_compact()} Å")
+        if is_rhombohedral and p.alpha:
+            parts.append(f"*α* = {p.alpha.to_compact()}°")
+        elif p.c:
+            parts.append(f"*c* = {p.c.to_compact()} Å")
+    elif system == "orthorhombic":
+        for label, param in (("*a*", p.a), ("*b*", p.b), ("*c*", p.c)):
+            if param:
+                parts.append(f"{label} = {param.to_compact()} Å")
+    elif system == "monoclinic":
+        for label, param in (("*a*", p.a), ("*b*", p.b), ("*c*", p.c)):
+            if param:
+                parts.append(f"{label} = {param.to_compact()} Å")
+        if p.gamma and not math.isclose(p.gamma.value, 90.0, abs_tol=1e-2):
+            parts.append(f"*γ* = {p.gamma.to_compact()}°")
+        elif p.alpha and not math.isclose(p.alpha.value, 90.0, abs_tol=1e-2):
+            parts.append(f"*α* = {p.alpha.to_compact()}°")
+        elif p.beta:
+            parts.append(f"*β* = {p.beta.to_compact()}°")
+    elif system == "triclinic":
+        for label, param in (("*a*", p.a), ("*b*", p.b), ("*c*", p.c)):
+            if param:
+                parts.append(f"{label} = {param.to_compact()} Å")
+        for label, param in (("*α*", p.alpha), ("*β*", p.beta), ("*γ*", p.gamma)):
+            if param:
+                parts.append(f"{label} = {param.to_compact()}°")
+    else:
+        # Fallback при отсутствии SpaceGroup
+        a_val = p.a.value if p.a else None
+        b_val = p.b.value if p.b else None
+        c_val = p.c.value if p.c else None
+        if p.a:
+            parts.append(f"*a* = {p.a.to_compact()} Å")
+        if p.b and (a_val is None or b_val is None or not math.isclose(b_val, a_val, abs_tol=1e-5)):
+            parts.append(f"*b* = {p.b.to_compact()} Å")
+        if p.c and (a_val is None or c_val is None or not math.isclose(c_val, a_val, abs_tol=1e-5)):
+            parts.append(f"*c* = {p.c.to_compact()} Å")
+        for label, param in (("*α*", p.alpha), ("*β*", p.beta), ("*γ*", p.gamma)):
+            if param and ((param.error and param.error > 0) or not math.isclose(param.value, 90.0, abs_tol=1e-2)):
+                parts.append(f"{label} = {param.to_compact()}°")
 
     if p.Volume:
         parts.append(f"*V* = {p.Volume.to_compact()} Å³")
@@ -57,15 +96,12 @@ def _format_stats(stats: RefinementStats | None) -> str:
     """Форматирует показатели сходимости в строку только из цифр."""
     if not stats:
         return ""
-    parts = []
-    for v in (stats.Rwp, stats.Rp, stats.GOF):
-        if v is not None:
-            parts.append(v.to_sig_figs(2))
+    parts = [v.to_sig_figs(2) for v in (stats.Rwp, stats.Rp, stats.GOF) if v is not None]
     return ", ".join(parts)
 
 
 def format_space_group(sg: str | None) -> str:
-    """Преобразует символ пространственной группы в математический режим ($...$).
+    r"""Преобразует символ пространственной группы в математический режим ($...$).
 
     Примеры:
         'P 21' -> '$P2_{1}$'
@@ -82,35 +118,44 @@ def format_space_group(sg: str | None) -> str:
     if sg_str.startswith("$") and sg_str.endswith("$"):
         return sg_str
 
-    # Моноклинная полная запись с осью b (P 1 21/c 1 -> P 21/c)
-    m = re.match(r"^([PCIApcia])\s*1\s*(\S+)\s*1$", sg_str)
-    if m:
-        sg_str = f"{m.group(1).upper()} {m.group(2)}"
+    # Моноклинная полная запись (уникальная ось b, c или a) для всех типов центрировки
+    for pattern in (
+        r"^([PABCIRFpabcirf])\s+1\s+(\S+)\s+1$",
+        r"^([PABCIRFpabcirf])\s+1\s+1\s+(\S+)$",
+        r"^([PABCIRFpabcirf])\s+(\S+)\s+1\s+1$",
+    ):
+        m = re.match(pattern, sg_str)
+        if m:
+            sg_str = f"{m.group(1).upper()} {m.group(2)}"
+            break
 
-    canonical: str | None = None
-    try:
-        import gemmi
+    if " " in sg_str:
+        # В записи с пробелами винтовые оси (21, 31, 32, 41..43, 61..65) стоят внутри одного токена,
+        # а независимые направления симметрии (например, P 4 3 2, R 3 2, P 2 3) разделены пробелами.
+        tokens = sg_str.split()
+        if tokens:
+            tokens[0] = tokens[0].upper()
+        formatted_tokens: list[str] = []
+        for tok in tokens:
+            t = re.sub(r"([2346])_([1-5])", r"\1_{\2}", tok)
+            t = re.sub(r"(?<![0-9_])(21|3[12]|4[123]|6[1-5])(?![0-9])", lambda m_s: f"{m_s.group(1)[0]}_{{{m_s.group(1)[1]}}}", t)
+            formatted_tokens.append(t)
+        canonical = "".join(formatted_tokens)
+    else:
+        canonical = re.sub(r"([2346])_([1-5])", r"\1_{\2}", sg_str)
+        canonical = re.sub(
+            r"(21|3[12]|4[123]|6[1-5])(?=/)",
+            lambda m_s: f"{m_s.group(1)[0]}_{{{m_s.group(1)[1]}}}",
+            canonical,
+        )
+        canonical = re.sub(
+            r"^([PABCIRF])(21|3[12]|4[123]|6[1-5])$",
+            lambda m_s: f"{m_s.group(1)}{m_s.group(2)[0]}_{{{m_s.group(2)[1]}}}",
+            canonical,
+        )
 
-        sg_obj = gemmi.find_spacegroup_by_name(sg_str)
-        if sg_obj:
-            canonical = sg_obj.short_name()
-            # Для гексагональной R-группы 'R -3 c' gemmi может вернуть 'H-3c'
-            if sg_str.startswith("R") and canonical.startswith("H"):
-                canonical = "R" + canonical[1:]
-    except Exception:
-        pass
-
-    if not canonical:
-        canonical = re.sub(r"\s+", "", sg_str)
-
-    # Заменяем инверсионные оси: -1 -> \bar{1}, -3 -> \bar{3}, etc.
+    # Заменяем инверсионные оси: -1 -> \bar{1}, -3 -> \bar{3}, -4 -> \bar{4}, -6 -> \bar{6}
     res = re.sub(r"-(\d)", r"\\bar{\1}", canonical)
-
-    # Заменяем винтовые оси: 21 -> 2_{1}, 31 -> 3_{1}, 63 -> 6_{3}, etc.
-    res = re.sub(r"([2346])([1-5])", r"\1_{\2}", res)
-
-    # Если уже были подстрочные индексы вида 2_1, нормализуем в 2_{1}
-    res = re.sub(r"([2346])_(\d)", r"\1_{\2}", res)
 
     return f"${res}$"
 
