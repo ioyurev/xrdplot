@@ -96,6 +96,13 @@
 			"default": false,
 			"description": "Модульные тесты Vitest для кристаллографии, компоновки, экспорта и клиентских парсеров .hpf / .txt",
 			"tags": ["project", "tests"]
+		},
+		{
+			"name": "xrdplot: backlog",
+			"patterns": ["backlog/*.md"],
+			"default": false,
+			"description": "Отложенные задачи развития библиотеки и веб-приложения xrdplot",
+			"tags": ["project", "backlog"]
 		}
 	]
 }
