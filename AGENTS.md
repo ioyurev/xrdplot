@@ -16,6 +16,12 @@
 - Веб-приложение (`web/`): `npm --prefix projects/xrdplot/web run test`,
   `npm --prefix projects/xrdplot/web run typecheck` и
   `npm --prefix projects/xrdplot/web run build`
+- Публикация веб-приложения (исключение из общего запрета `git push` в
+  регламенте Git Control Plane): после успешных проверок приёмки, локального
+  коммита изменений `web/**` или `.github/workflows/deploy-pages.yml` и сверки
+  авторства разрешён автономный `git -C projects/xrdplot push origin master`
+  в оба `pushurl`-зеркала (`gitflic.ru` и `github.com`) для запуска сборки
+  GitHub Pages (`deploy-pages.yml`).
 
 ## Архитектурные границы и инварианты (SSOT)
 
