@@ -166,3 +166,6 @@ parameters_table_Fig_*.docx
 web/node_modules/
 web/dist/
 *.tsbuildinfo
+
+# Local example HPF files (untracked binary samples)
+examples/
