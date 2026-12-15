@@ -2,6 +2,7 @@
 	"title": "xrdplot — визуализация дифрактограмм XRD, разностных кривых Ритвельда и таблиц DOCX",
 	"always_ignore": [
 		".gitignore",
+		".gitattributes",
 		"hsp-export/.gitignore",
 		"hsp-export/.gitattributes",
 		"CLAUDE.md",

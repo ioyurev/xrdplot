@@ -1,0 +1,11 @@
+# Canonical line endings for xrdplot: LF by default, CRLF for Windows batch scripts.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.hpf binary
+*.HPF binary
+*.bak binary
+*.BAK binary
+*.ttf binary
+*.png binary
+*.docx binary
