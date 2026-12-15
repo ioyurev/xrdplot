@@ -82,6 +82,33 @@ function findLabelBySuffix(raw: Uint8Array, view: DataView, start: number, suffi
   throw new HpfFormatError(`Label ending with ${JSON.stringify(suffix)} not found after offset ${start}`);
 }
 
+function findRefinementStart(raw: Uint8Array, view: DataView, scanEnd: number): number {
+  const needle = encodeCp1251Ascii('Zero Shift');
+  const nLen = needle.length;
+  const searchFrom = scanEnd + TREF_SIZE + 4;
+  outer: for (let idx = Math.max(4, searchFrom); idx <= raw.length - nLen; idx += 1) {
+    for (let k = 0; k < nLen; k += 1) {
+      if (raw[idx + k] !== needle[k]) continue outer;
+    }
+    const lpos = idx - 4;
+    const trefStart = lpos - TREF_SIZE;
+    if (trefStart < scanEnd) continue;
+    const strLen = view.getUint32(lpos, true);
+    if (strLen < nLen || strLen > 64 || lpos + 4 + strLen > raw.length) continue;
+    try {
+      const [label1, , afterZeroShift] = readTRef(raw, view, trefStart);
+      if (!label1.startsWith('Zero Shift')) continue;
+      const [label2] = readTRef(raw, view, afterZeroShift);
+      if (label2.startsWith('Specimen Displacement')) {
+        return trefStart;
+      }
+    } catch {
+      // Кандидат не образует пару глобальных параметров TRefinable
+    }
+  }
+  throw new HpfFormatError(`Refinement global parameters not found after offset ${scanEnd}`);
+}
+
 function parseAtoms(
   raw: Uint8Array,
   view: DataView,
@@ -155,9 +182,12 @@ function parsePhaseBlock(raw: Uint8Array, view: DataView, start: number): Parsed
   [, pt] = readLStr(raw, view, pt + 28);
   [, pt] = readLStr(raw, view, pt + 8);
   [, pt] = readLStr(raw, view, pt);
+  for (let b = 0; b < 5; b += 1) {
+    [, pt] = readLStr(raw, view, pt);
+  }
 
-  const uid = view.getInt32(pt + 97, true);
-  const sgCode = view.getInt32(pt + 105, true);
+  const uid = view.getInt32(pt + 77, true);
+  const sgCode = view.getInt32(pt + 85, true);
 
   const [a, b, c, alpha, beta, gamma] = cell;
   const volVal = triclinicVolume(a.value, b.value, c.value, alpha.value, beta.value, gamma.value);
@@ -196,7 +226,7 @@ function parsePhaseBlock(raw: Uint8Array, view: DataView, start: number): Parsed
     zmv: cellMass * volVal,
     uid,
     phaseTitle: sfTitle || title,
-    nextOffset: pt + 109,
+    nextOffset: pt + 89,
   };
 }
 
@@ -285,6 +315,7 @@ export function parseHpfBuffer(
   const iBkg: number[] = [];
   const esd: number[] = [];
   let allEsd = true;
+  let hasPositiveEsd = false;
 
   for (let k = 0; k < nPoints; k += 1) {
     const base = ptsOffset + k * SCAN_POINT_SIZE;
@@ -303,6 +334,7 @@ export function parseHpfBuffer(
     iBkg.push(bVal);
     esd.push(eVal);
     allEsd = allEsd && f3 !== 0 && Number.isFinite(eVal) && eVal >= 0;
+    if (eVal > 0) hasPositiveEsd = true;
   }
 
   const scanEnd = ptsOffset + nPoints * SCAN_POINT_SIZE;
@@ -310,10 +342,7 @@ export function parseHpfBuffer(
   const phases: Phase[] = [];
 
   try {
-    let p = scanEnd + 112;
-    [, p] = readLStr(raw, view, p);
-    [, p] = readLStr(raw, view, p);
-    p += 182;
+    let p = findRefinementStart(raw, view, scanEnd);
     [, , p] = readTRef(raw, view, p); // Zero Shift
     [, , p] = readTRef(raw, view, p); // Specimen Displacement
 
@@ -374,7 +403,7 @@ export function parseHpfBuffer(
     iObs,
     iCalc,
     iBkg,
-    sigma: allEsd && esd.length > 0 ? esd : null,
+    sigma: allEsd && hasPositiveEsd && esd.length > 0 ? esd : null,
     phases,
     stats,
     title: options?.title ?? (datasetName || docStrings[0] || fileName),

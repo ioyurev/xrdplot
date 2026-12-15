@@ -40,7 +40,13 @@ def _pack_atom(element: str, wyckoff: str, sof: float = 1.0) -> bytes:
     return bytes(buf)
 
 
-def _build_synthetic_hpf(with_refinement: bool = True) -> bytes:
+def _build_synthetic_hpf(
+    with_refinement: bool = True,
+    *,
+    powdll_prolog: bool = False,
+    with_bibliography: bool = False,
+    esd_mode: str = "absent",
+) -> bytes:
     buf = bytearray()
     buf.extend(struct.pack("<I", 6))  # version 6
     for s in ("SampleDoc", "sample.hpf", "HighScore Plus", "3.0.5"):
@@ -67,16 +73,18 @@ def _build_synthetic_hpf(with_refinement: bool = True) -> bytes:
     struct.pack_into("<i", scan_hdr, 189, 3)
     buf.extend(scan_hdr)
 
+    f3_flag = 0 if esd_mode == "absent" else 1
     for x_i, o_i, c_i, b_i in (
         (20.0, 100.0, 98.0, 10.0),
         (20.02, 250.0, 245.0, 10.0),
         (20.04, 120.0, 118.0, 10.0),
     ):
+        e_i = (o_i ** 0.5) if esd_mode == "positive" else 0.0
         pt = struct.pack(
             "<idddd4BHddd",
             1, b_i, c_i, 1.0, 0.0,
-            1, 1, 1, 0, 1,
-            o_i, x_i, 0.0,
+            1, 1, 1, f3_flag, 1,
+            o_i, x_i, e_i,
         )
         buf.extend(pt)
 
@@ -84,12 +92,27 @@ def _build_synthetic_hpf(with_refinement: bool = True) -> bytes:
         return zlib.compress(bytes(buf))
 
     # Global parameters
-    buf.extend(b"\x00" * 112)
-    buf.extend(_pack_lstr("Author"))
-    buf.extend(_pack_lstr("source.asc"))
-    buf.extend(b"\x00" * 182)
-    buf.extend(_pack_tref("Zero Shift", 0.01, 0.001))
-    buf.extend(_pack_tref("Specimen Displacement", 0.0))
+    if powdll_prolog:
+        buf.extend(b"\x00" * 60)
+        buf.extend(_pack_lstr("Administrator"))
+        buf.extend(struct.pack("<I", 2))
+        buf.extend(_pack_lstr("File created with PowDLL. Nikos Kourkoumelis (nkourkou@cc.uoi.gr)"))
+        buf.extend(_pack_lstr("Bruker AXS Config Program"))
+        buf.extend(b"\x00" * 16)
+        buf.extend(_pack_lstr("Theta/Theta D5000"))
+        buf.extend(b"\x00" * 24)
+        buf.extend(_pack_lstr("Author"))
+        buf.extend(_pack_lstr(r"E:\data\sample.raw"))
+        buf.extend(b"\x00" * 200)
+        buf.extend(_pack_tref("Zero Shift [°2Theta]", -0.12, 0.001))
+        buf.extend(_pack_tref("Specimen Displacement [mm]", 0.0))
+    else:
+        buf.extend(b"\x00" * 112)
+        buf.extend(_pack_lstr("Author"))
+        buf.extend(_pack_lstr("source.asc"))
+        buf.extend(b"\x00" * 182)
+        buf.extend(_pack_tref("Zero Shift", 0.01, 0.001))
+        buf.extend(_pack_tref("Specimen Displacement", 0.0))
 
     post_sd = bytearray(170)
     struct.pack_into("<dddd", post_sd, 12, 4.2, 5.8, 3.1, 3.5)  # Rp, Rwp, Rexp, GOF
@@ -130,9 +153,19 @@ def _build_synthetic_hpf(with_refinement: bool = True) -> bytes:
     buf.extend(b"\x00" * 8)
     buf.extend(_pack_lstr("Si3 O6"))
     buf.extend(_pack_lstr("SiO2"))
-    uid_block = bytearray(109)
-    struct.pack_into("<iii", uid_block, 97, 1, 0, 15400)
-    buf.extend(uid_block)
+    if with_bibliography:
+        buf.extend(_pack_lstr("Phase diagram of the La-Se system"))
+        buf.extend(_pack_lstr("Author A., Author B."))
+        buf.extend(_pack_lstr(""))
+        buf.extend(_pack_lstr("Inorganic Materials"))
+        buf.extend(_pack_lstr("INOMAF"))
+        uid_block = bytearray(89)
+        struct.pack_into("<iii", uid_block, 77, 1, 0, 22000)
+        buf.extend(uid_block)
+    else:
+        uid_block = bytearray(109)
+        struct.pack_into("<iii", uid_block, 97, 1, 0, 15400)
+        buf.extend(uid_block)
 
     return zlib.compress(bytes(buf))
 
@@ -182,3 +215,32 @@ def test_parse_hpf_invalid_stream_raises(tmp_path: Path) -> None:
     bad_file.write_bytes(b"not a zlib stream")
     with pytest.raises(HpfFormatError):
         parse_hpf(bad_file)
+
+
+def test_parse_hpf_powdll_prolog_bibliography_and_zero_esd(tmp_path: Path) -> None:
+    hpf_file = tmp_path / "powdll.hpf"
+    hpf_file.write_bytes(
+        _build_synthetic_hpf(
+            with_refinement=True,
+            powdll_prolog=True,
+            with_bibliography=True,
+            esd_mode="zero",
+        )
+    )
+    diff = parse_hpf(hpf_file)
+    assert diff.stats is not None
+    assert diff.stats.Rwp is not None
+    assert diff.stats.Rwp.value == pytest.approx(5.8)
+    assert len(diff.phases) == 1
+    assert diff.phases[0].angles.tolist() == pytest.approx([26.64, 50.14])
+    assert diff.phases[0].params is not None
+    assert diff.phases[0].params.SpaceGroup == "I-43d"
+    assert diff.sigma is None
+
+
+def test_parse_hpf_preserves_positive_esd(tmp_path: Path) -> None:
+    hpf_file = tmp_path / "with_esd.hpf"
+    hpf_file.write_bytes(_build_synthetic_hpf(with_refinement=False, esd_mode="positive"))
+    diff = parse_hpf(hpf_file)
+    assert diff.sigma is not None
+    assert diff.sigma.tolist() == pytest.approx([10.0, 250.0**0.5, 120.0**0.5])

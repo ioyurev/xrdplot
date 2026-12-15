@@ -101,6 +101,28 @@ def _find_label(raw: bytes, start: int, suffix: str) -> tuple[int, int]:
     raise HpfFormatError(f"Label ending with {suffix!r} not found after offset {start}")
 
 
+def _find_refinement_start(raw: bytes, scan_end: int) -> int:
+    """Ищет начало блока глобальных параметров (пару ``Zero Shift`` + ``Specimen Displacement``)."""
+    needle = b"Zero Shift"
+    search_from = scan_end + TREF_SIZE + 4
+    idx = raw.find(needle, search_from)
+    while idx != -1:
+        lpos = idx - 4
+        tref_start = lpos - TREF_SIZE
+        if tref_start >= scan_end:
+            (str_len,) = struct.unpack_from("<I", raw, lpos)
+            if len(needle) <= str_len <= 64 and lpos + 4 + str_len + TREF_SIZE + 4 <= len(raw):
+                label1, _, after_zero_shift = _tref(raw, tref_start)
+                if label1.startswith("Zero Shift"):
+                    (len2,) = struct.unpack_from("<I", raw, after_zero_shift + TREF_SIZE)
+                    if len2 <= 100_000 and after_zero_shift + TREF_SIZE + 4 + len2 <= len(raw):
+                        label2, _, _ = _tref(raw, after_zero_shift)
+                        if label2.startswith("Specimen Displacement"):
+                            return tref_start
+        idx = raw.find(needle, idx + 1)
+    raise HpfFormatError(f"Refinement global parameters not found after offset {scan_end}")
+
+
 def _cell_volume(
     a: float,
     b: float,
@@ -178,7 +200,9 @@ def _parse_phase(
     _, pt2 = _lstr(raw, pt + 28)
     _, pt3 = _lstr(raw, pt2 + 8)
     _, pt4 = _lstr(raw, pt3)
-    uid, _flag, sg_code = struct.unpack_from("<iii", raw, pt4 + 97)
+    for _ in range(5):
+        _, pt4 = _lstr(raw, pt4)
+    uid, _flag, sg_code = struct.unpack_from("<iii", raw, pt4 + 77)
 
     a, b, c, alpha, beta, gamma = cell
     vol_val = _cell_volume(a.value, b.value, c.value, alpha.value, beta.value, gamma.value)
@@ -203,7 +227,7 @@ def _parse_phase(
     if refined_vol is not None:
         params = replace(params, Volume=refined_vol)
 
-    return params, scale, cell_mass * vol_val, uid, pt4 + 97 + 12
+    return params, scale, cell_mass * vol_val, uid, pt4 + 89
 
 
 def _compute_hill_howard_weights(
@@ -284,6 +308,7 @@ def parse_hpf(
     bkg_list: list[float] = []
     esd_list: list[float] = []
     all_esd = True
+    has_positive_esd = False
 
     for k in range(n_points):
         (_, b_i, c_i, _w, _z, f0, _f1, _f2, f3, _u, o_i, x_i, e_i) = struct.unpack_from(
@@ -299,23 +324,26 @@ def parse_hpf(
         bkg_list.append(b_i)
         esd_list.append(e_i)
         all_esd = all_esd and bool(f3) and math.isfinite(e_i) and e_i >= 0.0
+        if e_i > 0.0:
+            has_positive_esd = True
 
     scan_end = pts_offset + n_points * SCAN_POINT_SIZE
     x_arr = np.array(x_list, dtype=float)
     obs_arr = np.array(obs_list, dtype=float)
     calc_arr = np.array(calc_list, dtype=float)
     bkg_arr = np.array(bkg_list, dtype=float)
-    sigma_arr = np.array(esd_list, dtype=float) if (all_esd and esd_list) else None
+    sigma_arr = (
+        np.array(esd_list, dtype=float)
+        if (all_esd and has_positive_esd and esd_list)
+        else None
+    )
 
     # Защищённый разбор глобальных параметров и фаз (могут отсутствовать в сыром скане)
     stats: RefinementStats | None = None
     phases: list[Phase] = []
 
     try:
-        p = scan_end + 112
-        _, p = _lstr(raw, p)
-        _, p = _lstr(raw, p)
-        p += 182
+        p = _find_refinement_start(raw, scan_end)
         _, _zero_shift, p = _tref(raw, p)
         _, _spec_disp, p = _tref(raw, p)
         rp_val, rwp_val, rexp_val, gof_val = struct.unpack_from("<dddd", raw, p + 12)

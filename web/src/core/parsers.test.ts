@@ -63,7 +63,22 @@ function pushAtom(out: number[], element: string, wyckoff: string, sof = 1): voi
   for (let i = 0; i < 6; i += 1) pushTRef(out, `B${i}`, 0);
 }
 
-function buildSyntheticHpf(withRefinement: boolean): ArrayBuffer {
+interface SyntheticHpfOptions {
+  withRefinement: boolean;
+  powdllProlog?: boolean;
+  withBibliography?: boolean;
+  esdMode?: 'absent' | 'zero' | 'positive';
+}
+
+function buildSyntheticHpf(optsInput: boolean | SyntheticHpfOptions): ArrayBuffer {
+  const opts: SyntheticHpfOptions =
+    typeof optsInput === 'boolean' ? { withRefinement: optsInput } : optsInput;
+  const {
+    withRefinement,
+    powdllProlog = false,
+    withBibliography = false,
+    esdMode = 'absent',
+  } = opts;
   const out: number[] = [];
   pushU32(out, 6);
   for (const s of ['SampleDoc', 'sample.hpf', 'HighScore Plus', '3.0.5']) {
@@ -104,19 +119,37 @@ function buildSyntheticHpf(withRefinement: boolean): ArrayBuffer {
     pushF64(out, ci);
     pushF64(out, 1.0);
     pushF64(out, 0.0);
-    out.push(1, 1, 1, 0, 1, 0);
+    const f3 = esdMode === 'absent' ? 0 : 1;
+    const eVal = esdMode === 'positive' ? Math.sqrt(oi) : 0.0;
+    out.push(1, 1, 1, f3, 1, 0);
     pushF64(out, oi);
     pushF64(out, xi);
-    pushF64(out, 0.0);
+    pushF64(out, eVal);
   }
 
   if (withRefinement) {
-    pushZeros(out, 112);
-    pushLStr(out, 'Author');
-    pushLStr(out, 'source.asc');
-    pushZeros(out, 182);
-    pushTRef(out, 'Zero Shift', 0.01, 0.001);
-    pushTRef(out, 'Specimen Displacement', 0.0);
+    if (powdllProlog) {
+      pushZeros(out, 60);
+      pushLStr(out, 'Administrator');
+      pushU32(out, 2);
+      pushLStr(out, 'File created with PowDLL. Nikos Kourkoumelis (nkourkou@cc.uoi.gr)');
+      pushLStr(out, 'Bruker AXS Config Program');
+      pushZeros(out, 16);
+      pushLStr(out, 'Theta/Theta D5000');
+      pushZeros(out, 24);
+      pushLStr(out, 'Author');
+      pushLStr(out, 'E:\\data\\sample.raw');
+      pushZeros(out, 200);
+      pushTRef(out, 'Zero Shift [°2Theta]', -0.12, 0.001);
+      pushTRef(out, 'Specimen Displacement [mm]', 0.0);
+    } else {
+      pushZeros(out, 112);
+      pushLStr(out, 'Author');
+      pushLStr(out, 'source.asc');
+      pushZeros(out, 182);
+      pushTRef(out, 'Zero Shift', 0.01, 0.001);
+      pushTRef(out, 'Specimen Displacement', 0.0);
+    }
 
     const postSd = new Uint8Array(170);
     const pdv = new DataView(postSd.buffer);
@@ -161,11 +194,24 @@ function buildSyntheticHpf(withRefinement: boolean): ArrayBuffer {
     pushZeros(out, 8);
     pushLStr(out, 'Si3 O6');
     pushLStr(out, 'SiO2');
-    const uidBlk = new Uint8Array(109);
-    const udv = new DataView(uidBlk.buffer);
-    udv.setInt32(97, 1, true);
-    udv.setInt32(105, 15400, true);
-    out.push(...uidBlk);
+    if (withBibliography) {
+      pushLStr(out, 'Phase diagram of the La-Se system');
+      pushLStr(out, 'Author A., Author B.');
+      pushLStr(out, '');
+      pushLStr(out, 'Inorganic Materials');
+      pushLStr(out, 'INOMAF');
+      const uidBlk = new Uint8Array(89);
+      const udv = new DataView(uidBlk.buffer);
+      udv.setInt32(77, 1, true);
+      udv.setInt32(85, 22000, true);
+      out.push(...uidBlk);
+    } else {
+      const uidBlk = new Uint8Array(109);
+      const udv = new DataView(uidBlk.buffer);
+      udv.setInt32(97, 1, true);
+      udv.setInt32(105, 15400, true);
+      out.push(...uidBlk);
+    }
   }
 
   return zlibSync(new Uint8Array(out)).buffer as ArrayBuffer;
@@ -278,6 +324,32 @@ describe('HPF and TXT parsers', () => {
   it('throws HpfFormatError on invalid bytes', () => {
     const bad = new TextEncoder().encode('invalid').buffer;
     expect(() => parseHpfBuffer(bad, 'bad.hpf')).toThrow(HpfFormatError);
+  });
+
+  it('parses PowDLL-like prolog and bibliography metadata in HPF', () => {
+    const buf = buildSyntheticHpf({
+      withRefinement: true,
+      powdllProlog: true,
+      withBibliography: true,
+      esdMode: 'zero',
+    });
+    const diff = parseHpfBuffer(buf, 'powdll.hpf');
+    expect(diff.stats?.Rwp?.value).toBeCloseTo(5.8, 6);
+    expect(diff.phases).toHaveLength(1);
+    expect(diff.phases[0].angles).toEqual([26.64, 50.14]);
+    expect(diff.phases[0].params?.SpaceGroup).toBe('I -4 3 d');
+    expect(diff.sigma).toBeNull();
+  });
+
+  it('preserves positive ESD array when f3 flag is set', () => {
+    const buf = buildSyntheticHpf({
+      withRefinement: false,
+      esdMode: 'positive',
+    });
+    const diff = parseHpfBuffer(buf, 'with_esd.hpf');
+    expect(diff.sigma).not.toBeNull();
+    expect(diff.sigma).toHaveLength(3);
+    expect(diff.sigma?.[0]).toBeCloseTo(10.0, 6);
   });
 
   it('parses HSP export txt with ObservedESD and Z normalization', () => {
