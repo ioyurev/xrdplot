@@ -8,6 +8,7 @@ import {
 } from './crystallography';
 import {
   Diffractogram,
+  ParseDiagnosticEntry,
   Phase,
   PhaseParams,
   RefinementStats,
@@ -62,6 +63,26 @@ function encodeCp1251Ascii(str: string): Uint8Array {
     out[i] = str.charCodeAt(i) & 0xff;
   }
   return out;
+}
+
+function countMarkerHits(raw: Uint8Array, start: number, marker: string): number {
+  const needle = encodeCp1251Ascii(marker);
+  const nLen = needle.length;
+  let hits = 0;
+  for (let idx = Math.max(0, start); idx <= raw.length - nLen; idx += 1) {
+    let matched = true;
+    for (let k = 0; k < nLen; k += 1) {
+      if (raw[idx + k] !== needle[k]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) {
+      hits += 1;
+      idx += Math.max(0, nLen - 1);
+    }
+  }
+  return hits;
 }
 
 function findLabelBySuffix(raw: Uint8Array, view: DataView, start: number, suffix: string): [number, number] {
@@ -338,6 +359,28 @@ export function parseHpfBuffer(
   }
 
   const scanEnd = ptsOffset + nPoints * SCAN_POINT_SIZE;
+  const diagnostics: ParseDiagnosticEntry[] = [
+    {
+      level: 'info',
+      code: 'HPF_HEADER',
+      message: `HPF v${version} (${raw.length} B), dataset="${datasetName || docStrings[0] || fileName}", points=${x.length}/${nPoints}, peaks=${peakCount}`,
+    },
+  ];
+  if (nPoints > 0 && x.length < nPoints) {
+    diagnostics.push({
+      level: 'info',
+      code: 'HPF_FILTERED_POINTS',
+      message: `Skipped ${nPoints - x.length} scan points with f0=0`,
+    });
+  }
+  if (allEsd && !hasPositiveEsd && esd.length > 0) {
+    diagnostics.push({
+      level: 'info',
+      code: 'HPF_ZERO_ESD',
+      message: 'Scan points carry f3=1 with all ObservedESD=0; falling back to sqrt(I_obs) for sigma band',
+    });
+  }
+
   let stats: RefinementStats | null = null;
   const phases: Phase[] = [];
 
@@ -378,6 +421,26 @@ export function parseHpfBuffer(
         const phaseId = blk.phaseTitle || `Phase_${idx}`;
         const prettyName = options?.prettyNames?.[phaseId] ?? phaseId;
         const angles = peaks.filter((pk) => pk.phaseId === blk.uid).map((pk) => pk.position);
+        if (angles.length === 0 && peakCount > 0) {
+          diagnostics.push({
+            level: 'warn',
+            code: 'HPF_UNMATCHED_PEAKS',
+            message: `Phase "${phaseId}" (uid=${blk.uid}) matched 0 of ${peakCount} Bragg peaks`,
+          });
+        }
+        if (blk.params.SpaceGroup === 'N/A') {
+          diagnostics.push({
+            level: 'warn',
+            code: 'HPF_UNKNOWN_SG',
+            message: `Phase "${phaseId}" has unresolved SpaceGroup ("N/A")`,
+          });
+        } else if (blk.params.SpaceGroup === 'P 1') {
+          diagnostics.push({
+            level: 'warn',
+            code: 'HPF_TRICLINIC_P1',
+            message: `Phase "${phaseId}" is stored as triclinic P 1 (unsymmetrized model)`,
+          });
+        }
         phases.push({
           phaseId,
           angles,
@@ -390,8 +453,24 @@ export function parseHpfBuffer(
         });
       });
     }
-  } catch {
-    // Сырой скан без блока уточнения Ритвельда открывается с экспериментальным профилем
+    diagnostics.push({
+      level: 'info',
+      code: 'HPF_PARSED',
+      message: `Refinement parsed: phases=${phases.length}, Rwp=${stats?.Rwp ? stats.Rwp.value.toFixed(2) : 'N/A'}, Rp=${stats?.Rp ? stats.Rp.value.toFixed(2) : 'N/A'}`,
+    });
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err);
+    const zeroHits = countMarkerHits(raw, scanEnd, 'Zero Shift');
+    const profHits = countMarkerHits(raw, scanEnd, 'Profile Fit Shape 3 Right');
+    const sfHits = countMarkerHits(raw, scanEnd, ' Scale Factor');
+    const hasMarkers = zeroHits > 0 || profHits > 0 || sfHits > 0;
+    diagnostics.push({
+      level: hasMarkers ? 'warn' : 'info',
+      code: hasMarkers ? 'HPF_REFINEMENT_FAILED' : 'HPF_RAW_SCAN',
+      message: hasMarkers
+        ? `Refinement block failed after scanEnd=${scanEnd} (raw=${raw.length}, markers ZeroShift=${zeroHits}, Shape3R=${profHits}, ScaleFactor=${sfHits}): ${errMsg}`
+        : `Opened as raw scan without refinement block after scanEnd=${scanEnd}: ${errMsg}`,
+    });
   }
 
   return {
@@ -413,5 +492,6 @@ export function parseHpfBuffer(
     ymaxOffset: null,
     xlimOverride: null,
     gridSpan: { colSpan: 1, rowSpan: 1 },
+    diagnostics,
   };
 }

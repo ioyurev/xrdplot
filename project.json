@@ -80,6 +80,7 @@
 				"web/src/core/figureExport.ts",
 				"web/src/components/XrdFigureSvg.tsx",
 				"web/src/components/HelpModal.tsx",
+				"web/src/components/DiagnosticLogModal.tsx",
 				"web/public/fonts/dejavu-license.txt",
 				".github/workflows/deploy-pages.yml"
 			],

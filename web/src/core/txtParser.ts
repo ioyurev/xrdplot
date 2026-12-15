@@ -6,6 +6,7 @@ import {
 import { parseHpfBuffer } from './hpfParser';
 import {
   Diffractogram,
+  ParseDiagnosticEntry,
   Phase,
   PhaseParams,
   RefinementStats,
@@ -181,6 +182,7 @@ export function parseHspTxtBuffer(
   const iBkg: number[] = [];
   const esd: number[] = [];
   let hasValidEsdColumn = false;
+  let sawEsdColumn = false;
 
   if (dataLines.length > 1) {
     const headers = dataLines[0].split('\t').map((h) => h.trim());
@@ -191,7 +193,8 @@ export function parseHspTxtBuffer(
     const ei = headers.indexOf('ObservedESD');
 
     if (pi !== -1 && oi !== -1) {
-      hasValidEsdColumn = ei !== -1;
+      sawEsdColumn = ei !== -1;
+      hasValidEsdColumn = sawEsdColumn;
       for (let i = 1; i < dataLines.length; i += 1) {
         const parts = dataLines[i].split('\t');
         if (parts.length <= Math.max(pi, oi)) continue;
@@ -261,6 +264,28 @@ export function parseHspTxtBuffer(
     }
   }
 
+  const diagnostics: ParseDiagnosticEntry[] = [];
+  if (sawEsdColumn && !hasValidEsdColumn) {
+    diagnostics.push({
+      level: 'warn',
+      code: 'TXT_INCOMPLETE_ESD',
+      message: 'ObservedESD column has missing or invalid values; dropped in favor of sqrt(I_obs)',
+    });
+  }
+  if (x.length === 0) {
+    diagnostics.push({
+      level: 'warn',
+      code: 'TXT_EMPTY_POINTS',
+      message: 'No valid data points found in [DATA_POINTS]',
+    });
+  }
+  const hasSigma = hasValidEsdColumn && esd.length === x.length;
+  diagnostics.push({
+    level: 'info',
+    code: 'TXT_PARSED',
+    message: `Text export parsed: points=${x.length}, phases=${phases.length}, Rwp=${stats?.Rwp ? stats.Rwp.value.toFixed(2) : 'N/A'}, sigma=${hasSigma ? 'ObservedESD' : 'Poisson'}`,
+  });
+
   const baseTitle = options?.title ?? (datasetName || fileName.replace(/_XRD_Export\.txt$/i, '').replace(/\.[^.]+$/, ''));
   return {
     id: options?.id ?? `${fileName}-${Date.now()}`,
@@ -271,7 +296,7 @@ export function parseHspTxtBuffer(
     iObs,
     iCalc,
     iBkg,
-    sigma: hasValidEsdColumn && esd.length === x.length ? esd : null,
+    sigma: hasSigma ? esd : null,
     phases,
     stats,
     title: baseTitle,
@@ -281,6 +306,7 @@ export function parseHspTxtBuffer(
     ymaxOffset: null,
     xlimOverride: null,
     gridSpan: { colSpan: 1, rowSpan: 1 },
+    diagnostics,
   };
 }
 

@@ -1,4 +1,8 @@
 import React, { useMemo, useRef, useState } from 'react';
+import {
+  DiagnosticLogEntry,
+  DiagnosticLogModal,
+} from './components/DiagnosticLogModal';
 import { HelpModal } from './components/HelpModal';
 import { XrdFigureSvg } from './components/XrdFigureSvg';
 import { detectUnsymmetrizedP1Warning } from './core/crystallography';
@@ -66,6 +70,8 @@ export const App: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState<string>('');
   const [panelLabelsManual, setPanelLabelsManual] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
+  const [diagnosticLog, setDiagnosticLog] = useState<DiagnosticLogEntry[]>([]);
   const [pdfFont, setPdfFont] = useState<{
     fileName: string;
     fontName: string;
@@ -119,7 +125,24 @@ export const App: React.FC = () => {
     if (!fileList || fileList.length === 0) return;
     setErrorMessage('');
     const loaded: Diffractogram[] = [];
+    const newLogEntries: DiagnosticLogEntry[] = [];
     let restoredSnapshot = false;
+
+    const pushLog = (
+      fileName: string,
+      level: DiagnosticLogEntry['level'],
+      code: string,
+      message: string,
+    ): void => {
+      newLogEntries.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        timestamp: new Date().toISOString(),
+        fileName,
+        level,
+        code,
+        message,
+      });
+    };
 
     for (const file of Array.from(fileList)) {
       try {
@@ -132,6 +155,12 @@ export const App: React.FC = () => {
           setStatusMessage(
             isRu ? `Загружен проект: ${file.name}` : `Loaded project: ${file.name}`,
           );
+          pushLog(
+            file.name,
+            'info',
+            'PROJECT_LOADED',
+            `Restored snapshot with ${snap.diffractograms.length} panel(s)`,
+          );
           restoredSnapshot = true;
           break;
         }
@@ -139,12 +168,28 @@ export const App: React.FC = () => {
         const parsed = parseDiffractogramBuffer(buf, file.name, {
           id: `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         });
+        if (parsed.diagnostics && parsed.diagnostics.length > 0) {
+          for (const dEntry of parsed.diagnostics) {
+            pushLog(file.name, dEntry.level, dEntry.code, dEntry.message);
+          }
+        } else {
+          pushLog(
+            file.name,
+            'info',
+            'FILE_LOADED',
+            `Loaded ${parsed.x.length} points, ${parsed.phases.length} phase(s)`,
+          );
+        }
         loaded.push(parsed);
       } catch (err) {
-        setErrorMessage(
-          `${file.name}: ${err instanceof Error ? err.message : String(err)}`,
-        );
+        const msg = err instanceof Error ? err.message : String(err);
+        setErrorMessage(`${file.name}: ${msg}`);
+        pushLog(file.name, 'error', 'FILE_LOAD_ERROR', `${msg} (size=${file.size} B)`);
       }
+    }
+
+    if (newLogEntries.length > 0) {
+      setDiagnosticLog((prev) => [...prev, ...newLogEntries]);
     }
 
     if (!restoredSnapshot && loaded.length > 0) {
@@ -167,11 +212,17 @@ export const App: React.FC = () => {
       if (Object.keys(patch).length > 0) {
         updateSettings(patch);
       }
-      setStatusMessage(
-        isRu
-          ? `Загружено файлов: ${loaded.length}`
-          : `Loaded files: ${loaded.length}`,
-      );
+      const warnCount = newLogEntries.filter((e) => e.level === 'warn').length;
+      const baseMsg = isRu
+        ? `Загружено файлов: ${loaded.length}`
+        : `Loaded files: ${loaded.length}`;
+      const warnSuffix =
+        warnCount > 0
+          ? isRu
+            ? ` (предупреждений в логе: ${warnCount})`
+            : ` (log warnings: ${warnCount})`
+          : '';
+      setStatusMessage(`${baseMsg}${warnSuffix}`);
     }
   };
 
@@ -225,6 +276,7 @@ export const App: React.FC = () => {
     setSettings(createDefaultPlotSettings(settings.locale));
     setSelectedPanelIdx(0);
     setPanelLabelsManual(false);
+    setDiagnosticLog([]);
     setPdfFont(null);
     setStatusMessage('');
     setErrorMessage('');
@@ -277,6 +329,26 @@ export const App: React.FC = () => {
       setErrorMessage(err instanceof Error ? err.message : String(err));
     }
   };
+
+  const handleCopyDiagnosticLog = async (text: string): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatusMessage(
+        isRu ? 'Диагностический лог скопирован в буфер обмена' : 'Diagnostic log copied to clipboard',
+      );
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleDownloadDiagnosticLog = (text: string): void => {
+    triggerDownload(text, 'xrdplot_diagnostic_log.txt');
+  };
+
+  const warnErrorCount = useMemo(
+    () => diagnosticLog.filter((e) => e.level !== 'info').length,
+    [diagnosticLog],
+  );
 
   const tableHeaders = useMemo(() => getTableHeaders(settings), [settings]);
   const tableRows = useMemo(
@@ -393,6 +465,14 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
+            className={`btn ${warnErrorCount > 0 ? 'warn-btn' : ''}`}
+            onClick={() => setLogOpen(true)}
+          >
+            {isRu ? 'Лог' : 'Log'}
+            {warnErrorCount > 0 ? ` (${warnErrorCount})` : ''}
+          </button>
+          <button
+            type="button"
             className="btn"
             onClick={() => setHelpOpen(true)}
           >
@@ -411,16 +491,27 @@ export const App: React.FC = () => {
       {(statusMessage || errorMessage) && (
         <div className={`status-banner ${errorMessage ? 'error' : 'info'}`}>
           <span>{errorMessage || statusMessage}</span>
-          <button
-            type="button"
-            className="close-btn"
-            onClick={() => {
-              setStatusMessage('');
-              setErrorMessage('');
-            }}
-          >
-            ×
-          </button>
+          <div className="status-banner-actions">
+            {diagnosticLog.length > 0 && (
+              <button
+                type="button"
+                className="link-btn"
+                onClick={() => setLogOpen(true)}
+              >
+                {isRu ? 'Открыть лог' : 'Open log'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="close-btn"
+              onClick={() => {
+                setStatusMessage('');
+                setErrorMessage('');
+              }}
+            >
+              ×
+            </button>
+          </div>
         </div>
       )}
 
@@ -1252,6 +1343,15 @@ export const App: React.FC = () => {
         open={helpOpen}
         locale={settings.locale}
         onClose={() => setHelpOpen(false)}
+      />
+      <DiagnosticLogModal
+        open={logOpen}
+        locale={settings.locale}
+        entries={diagnosticLog}
+        onClose={() => setLogOpen(false)}
+        onClear={() => setDiagnosticLog([])}
+        onCopyText={(text) => void handleCopyDiagnosticLog(text)}
+        onDownloadText={handleDownloadDiagnosticLog}
       />
     </div>
   );

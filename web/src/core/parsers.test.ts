@@ -375,5 +375,67 @@ describe('HPF and TXT parsers', () => {
     expect(diff.sigma).toEqual([10.0, 11.0]);
     expect(diff.phases[0].params?.inferredZ).toBe(3);
     expect(diff.phases[0].params?.FormulaMass?.value).toBeCloseTo(180.25 / 3, 5);
+    expect(diff.diagnostics?.some((d) => d.code === 'TXT_PARSED')).toBe(true);
+  });
+
+  it('records diagnostics on HPF zero ESD and broken refinement block', () => {
+    const zeroEsdBuf = buildSyntheticHpf({
+      withRefinement: true,
+      powdllProlog: true,
+      withBibliography: true,
+      esdMode: 'zero',
+    });
+    const okDiff = parseHpfBuffer(zeroEsdBuf, 'ok.hpf');
+    expect(okDiff.diagnostics?.some((d) => d.code === 'HPF_ZERO_ESD')).toBe(true);
+    expect(okDiff.diagnostics?.some((d) => d.code === 'HPF_PARSED')).toBe(true);
+
+    // Сценарий повреждённого блока уточнения: есть Zero Shift и Specimen Displacement, но отсутствует Profile Fit Shape 3 Right
+    const out: number[] = [];
+    pushU32(out, 6);
+    for (const s of ['Doc', 'broken.hpf', 'HighScore Plus', '3.0.5']) pushLStr(out, s);
+    out.push(0);
+    pushZeros(out, 187);
+    pushU32(out, 1);
+    pushLStr(out, 'Init');
+    pushZeros(out, 2);
+    pushLStr(out, 'BrokenDs');
+    pushZeros(out, 10);
+    pushU32(out, 0);
+    const hdr = new Uint8Array(201);
+    new DataView(hdr.buffer).setInt32(189, 1, true);
+    out.push(...hdr);
+    pushI32(out, 1);
+    pushF64(out, 10);
+    pushF64(out, 98);
+    pushF64(out, 1);
+    pushF64(out, 0);
+    out.push(1, 1, 1, 0, 1, 0);
+    pushF64(out, 100);
+    pushF64(out, 20);
+    pushF64(out, 0);
+    pushZeros(out, 100);
+    pushTRef(out, 'Zero Shift', 0);
+    pushTRef(out, 'Specimen Displacement', 0);
+    pushZeros(out, 170);
+    const brokenBuf = zlibSync(new Uint8Array(out)).buffer as ArrayBuffer;
+
+    const brokenDiff = parseHpfBuffer(brokenBuf, 'broken_ref.hpf');
+    expect(brokenDiff.phases).toHaveLength(0);
+    const failEntry = brokenDiff.diagnostics?.find((d) => d.code === 'HPF_REFINEMENT_FAILED');
+    expect(failEntry?.level).toBe('warn');
+    expect(failEntry?.message).toContain('Profile Fit Shape 3 Right');
+  });
+
+  it('records TXT_INCOMPLETE_ESD warning when ObservedESD has N/A', () => {
+    const txt = [
+      '[DATA_POINTS]',
+      'Position\tObserved\tCalculated\tBackground\tObservedESD',
+      '20.0\t100\t98\t10\t10.0',
+      '20.02\t121\t120\t10\tN/A',
+    ].join('\n');
+    const diff = parseHspTxtBuffer(new TextEncoder().encode(txt).buffer, 'bad_esd.txt');
+    expect(diff.sigma).toBeNull();
+    const warn = diff.diagnostics?.find((d) => d.code === 'TXT_INCOMPLETE_ESD');
+    expect(warn?.level).toBe('warn');
   });
 });

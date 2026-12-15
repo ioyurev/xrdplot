@@ -72,6 +72,14 @@ export interface PanelGridSpan {
   rowSpan: number;
 }
 
+export type DiagnosticLevel = 'info' | 'warn' | 'error';
+
+export interface ParseDiagnosticEntry {
+  level: DiagnosticLevel;
+  code: string;
+  message: string;
+}
+
 export interface Diffractogram {
   id: string;
   sourceFileName: string;
@@ -91,6 +99,7 @@ export interface Diffractogram {
   ymaxOffset: number | null;
   xlimOverride: [number, number] | null;
   gridSpan: PanelGridSpan;
+  diagnostics?: ParseDiagnosticEntry[];
 }
 
 export interface JournalWidthPreset {
