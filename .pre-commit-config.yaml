@@ -1,0 +1,40 @@
+exclude: '^(\.venv/|web/|docs/|\.pytest_cache/|\.ruff_cache/|\.mypy_cache/)'
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --no-sync ruff check --fix
+        language: system
+        types: [python]
+        pass_filenames: true
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --no-sync ruff format
+        language: system
+        types: [python]
+        pass_filenames: true
+      - id: mypy
+        name: mypy
+        entry: uv run --no-sync mypy xrdplot
+        language: system
+        files: ^xrdplot/.*\.py$
+        pass_filenames: false
+      - id: vulture
+        name: vulture
+        entry: uv run --no-project --with vulture vulture xrdplot tests
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: deptry
+        name: deptry
+        entry: uv run --no-project --with deptry deptry xrdplot --ignore DEP003 --known-first-party xrdplot
+        language: system
+        files: ^(pyproject\.toml|xrdplot/.*\.py)$
+        pass_filenames: false
+      - id: detect-secrets
+        name: detect-secrets
+        entry: uv run --no-project --with detect-secrets detect-secrets-hook
+        language: system
+        pass_filenames: true
+        files: \.(py|json|ya?ml|toml)$

@@ -1,5 +1,9 @@
 {
 	"title": "xrdplot — визуализация дифрактограмм XRD, разностных кривых Ритвельда и таблиц DOCX",
+	"checks": {
+		"profile": "strict",
+		"visibility": "public"
+	},
 	"always_ignore": [
 		".gitignore",
 		".gitattributes",
@@ -55,7 +59,7 @@
 		},
 		{
 			"name": "xrdplot: сборка и конфигурация",
-			"patterns": ["pyproject.toml"],
+			"patterns": ["pyproject.toml", ".pre-commit-config.yaml"],
 			"default": false,
 			"description": "Манифест пакета pyproject.toml и зависимостей",
 			"tags": ["project", "config"]
