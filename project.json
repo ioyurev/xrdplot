@@ -141,19 +141,6 @@
         "project",
         "tests"
       ]
-    },
-    {
-      "id": "backlog",
-      "title": "xrdplot: backlog",
-      "patterns": [
-        "backlog/*.md"
-      ],
-      "default": false,
-      "description": "Отложенные задачи развития библиотеки и веб-приложения xrdplot",
-      "tags": [
-        "project",
-        "backlog"
-      ]
     }
   ]
 }
