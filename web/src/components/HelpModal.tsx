@@ -45,13 +45,18 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, locale, onClose }) =
           <section>
             <h3>
               {isRu
-                ? '2. Синтаксис математического режима и формул'
-                : '2. Math Mode & Chemical Formula Syntax'}
+                ? '2. Подписи фаз и математический режим'
+                : '2. Phase Labels & Math Mode'}
             </h3>
             <p>
               {isRu
-                ? 'В полях названий фаз (вкладка «Панель») и подписях осей (вкладка «Макет») поддерживается LaTeX-подобная разметка для формул, индексов и пространственных групп:'
-                : 'Phase names (Panel tab) and axis labels (Layout tab) support LaTeX-like markup for chemical formulas, indices, and space groups:'}
+                ? 'По умолчанию подпись фазы — эмпирическая химическая формула из файла HighScore Plus (например, Nd₂Se₃ с подстрочными индексами). В карточке фазы на вкладке «Панель» поле «Источник подписи» переключает режим «Формула» / «Своё обозначение»; поле «Своё обозначение» хранит введённый текст или исходное название фазы. Если формулы у нескольких фаз совпадают, карточка предлагает кнопку «Добавить пространственную группу»; при отсутствии формулы показывается прежнее обозначение и предупреждение.'
+                : 'By default a phase label is the empirical chemical formula from the HighScore Plus file (for example, Nd₂Se₃ with subscripts). In the Panel tab phase card, the Label source field switches between Formula and Custom label; the Custom label field keeps the entered text or the original phase title. When several phases share the same formula, the card offers an Add space group button; if no formula is available, the previous label is shown with a warning.'}
+            </p>
+            <p>
+              {isRu
+                ? 'Пользовательское обозначение и подписи осей (вкладка «Макет») поддерживают LaTeX-подобную разметку для формул, индексов и пространственных групп:'
+                : 'Custom labels and axis labels (Layout tab) support LaTeX-like markup for chemical formulas, indices, and space groups:'}
             </p>
             <table className="param-table help-table">
               <thead>
@@ -122,6 +127,11 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, locale, onClose }) =
             <h3>
               {isRu ? '3. Интерактивная работа на холсте и макет' : '3. Interactive Canvas & Layout'}
             </h3>
+            <p>
+              {isRu
+                ? 'Панели, врезки и легенды можно настраивать мышью и клавиатурой; подписи и порядок панелей сохраняются в черновике.'
+                : 'Panels, insets, and legends can be adjusted with the pointer or keyboard; labels and panel order are kept in the draft.'}
+            </p>
             <ul>
               <li>
                 {isRu
@@ -135,8 +145,8 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, locale, onClose }) =
               </li>
               <li>
                 {isRu
-                  ? 'Легенду фаз можно свободно перетаскивать мышью по полю графика; сбросить её положение можно кнопкой над рисунком.'
-                  : 'Phase legends can be dragged anywhere inside the panel; reset the offset with the button above the figure.'}
+                  ? 'Легенду фаз можно свободно перетаскивать мышью по полю графика; сбросить её положение можно кнопкой «Сбросить положение легенды» над рисунком.'
+                  : 'Phase legends can be dragged anywhere inside the panel; reset the offset with the Reset legend position button above the figure.'}
               </li>
               <li>
                 {isRu
@@ -150,8 +160,8 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, locale, onClose }) =
             <h3>{isRu ? '4. Экспорт результатов' : '4. Exporting Figures & Tables'}</h3>
             <p>
               {isRu
-                ? 'В меню «Экспорт» доступны векторный SVG, растровый PNG (150/300/600 dpi), векторный PDF со встроенным шрифтом DejaVu Sans (корректно выводит 2θ, Å, ° и кириллицу), Markdown-отчёт (.md), таблица Word (.docx), кнопка копирования HTML-таблицы в буфер для прямой вставки в Word, воспроизводимый Python-скрипт (.py) для десктопного xrdplot и снимок проекта (.json). В меню «Действия» оформление сбрасывается отдельно от очистки файлов; оба действия можно отменить из баннера сообщения.'
-                : 'The Export menu provides vector SVG, high-DPI PNG (150/300/600 dpi), vector PDF with embedded DejaVu Sans (renders 2θ, Å, °, and Cyrillic), Markdown report (.md), Word table (.docx), direct Word HTML clipboard copy, a reproducible Python script (.py) for desktop xrdplot, and a project snapshot (.json). The More menu resets styles separately from clearing files; both actions can be undone from the message banner.'}
+                ? 'В меню «Экспорт» доступны векторный SVG, растровый PNG (150/300/600 dpi), векторный PDF со встроенным шрифтом DejaVu Sans (корректно выводит 2θ, Å, ° и кириллицу), таблица Word (.docx), Markdown-отчёт (.md), воспроизводимый Python-скрипт (.py) для десктопного xrdplot и снимок проекта (.json). Кнопка «Копировать таблицу для Word» находится в шапке таблицы параметров под рисунком. В меню «Действия» сброс оформления отделён от очистки файлов; оба действия можно отменить из баннера сообщения.'
+                : 'The Export menu provides vector SVG, high-DPI PNG (150/300/600 dpi), vector PDF with embedded DejaVu Sans (renders 2θ, Å, °, and Cyrillic), Word table (.docx), Markdown report (.md), a reproducible Python script (.py) for desktop xrdplot, and a project snapshot (.json). The Copy table for Word button is in the parameter table header below the figure. The More menu keeps Reset styles separate from Clear files; both actions can be undone from the message banner.'}
             </p>
           </section>
         </div>
