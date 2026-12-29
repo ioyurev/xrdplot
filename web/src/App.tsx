@@ -230,6 +230,9 @@ export const App: React.FC = () => {
 
   const handleFiles = async (fileList: FileList | File[] | null): Promise<void> => {
     if (!fileList || fileList.length === 0 || isLoading) return;
+    // Снимок FileList до первого await: onChange сразу сбрасывает input.value,
+    // что очищает живой FileList до отложенного чтения.
+    const files = Array.from(fileList);
     setIsLoading(true);
     setErrorMessage('');
     setStatusMessage(isRu ? 'Чтение файлов…' : 'Reading files…');
@@ -238,7 +241,6 @@ export const App: React.FC = () => {
       window.setTimeout(resolve, 0);
     });
 
-    const files = Array.from(fileList);
     const loaded: Diffractogram[] = [];
     const newLogEntries: DiagnosticLogEntry[] = [];
     const failureMessages: string[] = [];
