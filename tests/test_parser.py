@@ -46,9 +46,10 @@ def test_sections_are_parsed_into_the_model(tmp_path):
     assert diff.stats.Rwp.value == pytest.approx(5.77)
     assert diff.stats.GOF.value == pytest.approx(0.64)
     assert [phase.phase_id for phase in diff.phases] == ["SmS"]
-    assert diff.phases[0].angles.tolist() == pytest.approx([27.10, 31.40])
-    assert diff.phases[0].params.SpaceGroup == "Fm-3m"
-    assert diff.phases[0].params.Weight_Percentage.value == pytest.approx(100.0)
+    (phase,) = diff.phases
+    assert phase.angles.tolist() == pytest.approx([27.10, 31.40])
+    assert phase.params.SpaceGroup == "Fm-3m"
+    assert phase.params.Weight_Percentage.value == pytest.approx(100.0)
     assert diff.x.size == 3
     assert diff.i_obs.tolist() == pytest.approx([50.0, 52.0, 40.0])
     assert diff.i_bkg.tolist() == pytest.approx([10.0, 10.0, 10.0])
@@ -71,8 +72,9 @@ def test_broken_number_drops_only_its_own_line(tmp_path):
     diff = parse_hsp_export(_write(tmp_path, text))
 
     assert diff.x.size == 2
-    assert np.isclose(diff.i_obs[0], 50.0)
-    assert np.isclose(diff.i_obs[1], 40.0)
+    first_obs, second_obs = diff.i_obs
+    assert np.isclose(first_obs, 50.0)
+    assert np.isclose(second_obs, 40.0)
 
 
 ESD_EXPORT = EXPORT.replace(
@@ -80,9 +82,7 @@ ESD_EXPORT = EXPORT.replace(
     "Position\tObserved\tCalculated\tBackground\tObservedESD",
 ).replace(
     "10.000\t50.0\t48.0\t10.0\n10.020\t52.0\t50.0\t10.0\n10.040\t40.0\t39.0\t10.0",
-    "10.000\t50.0\t48.0\t10.0\t7.07\n"
-    "10.020\t52.0\t50.0\t10.0\t7.21\n"
-    "10.040\t40.0\t39.0\t10.0\t6.32",
+    "10.000\t50.0\t48.0\t10.0\t7.07\n10.020\t52.0\t50.0\t10.0\t7.21\n10.040\t40.0\t39.0\t10.0\t6.32",
 )
 
 
@@ -98,10 +98,7 @@ def test_esd_column_is_read_into_sigma(tmp_path):
 def test_esd_without_background_keeps_columns_aligned(tmp_path):
     """Без колонки Background индексы колонок не должны сдвигаться."""
     text = (
-        "[DATA_POINTS]\n"
-        "Position\tObserved\tCalculated\tObservedESD\n"
-        "10.00\t50.0\t48.0\t7.07\n"
-        "10.02\t52.0\t50.0\t7.21\n"
+        "[DATA_POINTS]\nPosition\tObserved\tCalculated\tObservedESD\n10.00\t50.0\t48.0\t7.07\n10.02\t52.0\t50.0\t7.21\n"
     )
     diff = parse_hsp_export(_write(tmp_path, text))
 
@@ -120,17 +117,22 @@ def test_incomplete_esd_column_is_dropped_as_a_whole(tmp_path, caplog):
 
 def test_formula_mass_is_normalized_by_formula_units_z(tmp_path):
     """FormulaMass элементарной ячейки делится на число формульных единиц Z из колонки Formula."""
-    text = EXPORT.replace(
-        "Title\tRBragg\ta",
-        "Title\tFormula\tRBragg\ta",
-    ).replace(
-        "SmS\t1.20 +- 0.10\t5.970",
-        "SmS\tSm4.00 S4.00\t1.20 +- 0.10\t5.970",
-    ).replace(
-        "\t184.0\tFm-3m",
-        "\t736.0\tFm-3m",
+    text = (
+        EXPORT.replace(
+            "Title\tRBragg\ta",
+            "Title\tFormula\tRBragg\ta",
+        )
+        .replace(
+            "SmS\t1.20 +- 0.10\t5.970",
+            "SmS\tSm4.00 S4.00\t1.20 +- 0.10\t5.970",
+        )
+        .replace(
+            "\t184.0\tFm-3m",
+            "\t736.0\tFm-3m",
+        )
     )
     diff = parse_hsp_export(_write(tmp_path, text))
-    assert diff.phases[0].params is not None
-    assert diff.phases[0].params.FormulaMass is not None
-    assert diff.phases[0].params.FormulaMass.value == pytest.approx(184.0)
+    (phase,) = diff.phases
+    assert phase.params is not None
+    assert phase.params.FormulaMass is not None
+    assert phase.params.FormulaMass.value == pytest.approx(184.0)

@@ -1,6 +1,7 @@
 """
 Класс Plot — вся matplotlib-логика одного диффрактограмма.
 """
+
 from __future__ import annotations
 
 import logging
@@ -22,7 +23,7 @@ logger = logging.getLogger(__name__)
 class LayoutParams(NamedTuple):
     max_height: float
     depth_below: float
-    data_baseline: float   # вертикальный сдвиг obs+calc над diff
+    data_baseline: float  # вертикальный сдвиг obs+calc над diff
     bragg_top_start: float
 
 
@@ -32,7 +33,7 @@ def parse_outside_legend_loc(loc: str, offset: float = 0.02) -> tuple[tuple[floa
 
     Поддерживает стандартный синтаксис matplotlib 3.11+.
     """
-    if not isinstance(loc, str) or not loc.startswith('outside'):
+    if not isinstance(loc, str) or not loc.startswith("outside"):
         return None
 
     parts = loc.split()
@@ -40,9 +41,10 @@ def parse_outside_legend_loc(loc: str, offset: float = 0.02) -> tuple[tuple[floa
         return None
 
     # Игнорируем слово 'outside' и приводим к нижнему регистру
-    w1, w2 = parts[1].lower(), parts[2].lower()
+    first_word, second_word = parts[1:3]
+    w1, w2 = first_word.lower(), second_word.lower()
 
-    sides = {'left', 'right', 'upper', 'lower'}
+    sides = {"left", "right", "upper", "lower"}
     if w1 in sides:
         side, align = w1, w2
     elif w2 in sides:
@@ -50,44 +52,43 @@ def parse_outside_legend_loc(loc: str, offset: float = 0.02) -> tuple[tuple[floa
     else:
         return None
 
-    if side == 'right':
+    if side == "right":
         x = 1.0 + offset
-        if align == 'upper':
-            return (x, 1.0), 'upper left'
-        if align == 'center':
-            return (x, 0.5), 'center left'
-        if align == 'lower':
-            return (x, 0.0), 'lower left'
+        if align == "upper":
+            return (x, 1.0), "upper left"
+        if align == "center":
+            return (x, 0.5), "center left"
+        if align == "lower":
+            return (x, 0.0), "lower left"
 
-    elif side == 'left':
+    elif side == "left":
         x = -offset - 0.22
-        if align == 'upper':
-            return (x, 1.0), 'upper right'
-        if align == 'center':
-            return (x, 0.5), 'center right'
-        if align == 'lower':
-            return (x, 0.0), 'lower right'
+        if align == "upper":
+            return (x, 1.0), "upper right"
+        if align == "center":
+            return (x, 0.5), "center right"
+        if align == "lower":
+            return (x, 0.0), "lower right"
 
-    elif side == 'upper':
+    elif side == "upper":
         y = 1.0 + offset
-        if align == 'left':
-            return (0.0, y), 'lower left'
-        if align == 'center':
-            return (0.5, y), 'lower center'
-        if align == 'right':
-            return (1.0, y), 'lower right'
+        if align == "left":
+            return (0.0, y), "lower left"
+        if align == "center":
+            return (0.5, y), "lower center"
+        if align == "right":
+            return (1.0, y), "lower right"
 
-    elif side == 'lower':
+    elif side == "lower":
         y = -offset
-        if align == 'left':
-            return (0.0, y), 'upper left'
-        if align == 'center':
-            return (0.5, y), 'upper center'
-        if align == 'right':
-            return (1.0, y), 'upper right'
+        if align == "left":
+            return (0.0, y), "upper left"
+        if align == "center":
+            return (0.5, y), "upper center"
+        if align == "right":
+            return (1.0, y), "upper right"
 
     return None
-
 
 
 class Plot:
@@ -103,7 +104,7 @@ class Plot:
         gap_by_last_degrees: float | None = None,
         show_sigma_band: bool = False,
         sigma_band_multiplier: float = 3.0,
-        sigma_band_color: str = 'gray',
+        sigma_band_color: str = "gray",
         sigma_band_alpha: float = 0.25,
     ) -> None:
         self.ax = ax
@@ -118,8 +119,8 @@ class Plot:
 
         if show_sigma_band and yscale is not None:
             logger.warning(
-                'show_sigma_band is defined only on a linear intensity axis; the band '
-                'is not drawn because yscale is set'
+                "show_sigma_band is defined only on a linear intensity axis; the band "
+                "is not drawn because yscale is set"
             )
 
         obs = diffractogram.i_obs.copy().astype(float)
@@ -135,15 +136,9 @@ class Plot:
             else np.sqrt(np.maximum(obs, 1.0))
         )
         if sigma.shape != obs.shape:
-            raise ValueError(
-                f'sigma has shape {sigma.shape}, but the profile has {obs.shape}'
-            )
+            raise ValueError(f"sigma has shape {sigma.shape}, but the profile has {obs.shape}")
         calc = diffractogram.i_calc.copy().astype(float)
-        bkg = (
-            diffractogram.i_bkg.copy().astype(float)
-            if diffractogram.i_bkg is not None
-            else np.zeros_like(obs)
-        )
+        bkg = diffractogram.i_bkg.copy().astype(float) if diffractogram.i_bkg is not None else np.zeros_like(obs)
 
         if subtract_background:
             if diffractogram.i_bkg is not None:
@@ -151,8 +146,7 @@ class Plot:
                 calc -= bkg
             else:
                 logger.warning(
-                    "subtract_background is True, but no background data (i_bkg is None). "
-                    "Skipping subtraction."
+                    "subtract_background is True, but no background data (i_bkg is None). Skipping subtraction."
                 )
 
         self.scale_factor = 1.0
@@ -259,9 +253,9 @@ class Plot:
 
     def draw_xrd(
         self,
-        color_obs: str = 'red',
-        color_calc: str = 'black',
-        color_diff: str = 'gray',
+        color_obs: str = "red",
+        color_calc: str = "black",
+        color_diff: str = "gray",
         show_diff: bool = False,
         show_bragg: bool = False,
         marker_size: float = 3.0,
@@ -274,15 +268,21 @@ class Plot:
         # diff вдоль y = 0
         if show_diff:
             self.ax.plot(
-                self.diffractogram.x, self.i_diff,
-                color=color_diff, linewidth=0.6, alpha=0.7, zorder=2,
+                self.diffractogram.x,
+                self.i_diff,
+                color=color_diff,
+                linewidth=0.6,
+                alpha=0.7,
+                zorder=2,
             )
             # полоса ожидаемого разброса счётной статистики; осмысленна только на
             # линейной оси, потому что остаток вокруг нуля нельзя возводить в лог
             if self.show_sigma_band and self._yscale is None:
                 band = self.sigma_band_multiplier * self.sigma
                 self.ax.fill_between(
-                    self.diffractogram.x, -band, band,
+                    self.diffractogram.x,
+                    -band,
+                    band,
                     color=self.sigma_band_color,
                     alpha=self.sigma_band_alpha,
                     linewidth=0,
@@ -291,14 +291,21 @@ class Plot:
 
         # obs и calc подняты на data_baseline
         self.ax.scatter(
-            self.diffractogram.x, self.i_obs + b,
-            s=marker_size, color=color_obs,
-            edgecolors='none', zorder=3, label='_nolegend_',
+            self.diffractogram.x,
+            self.i_obs + b,
+            s=marker_size,
+            color=color_obs,
+            edgecolors="none",
+            zorder=3,
+            label="_nolegend_",
         )
         self.ax.plot(
-            self.diffractogram.x, self.i_calc + b,
-            color=color_calc, linewidth=calc_linewidth,
-            zorder=4, label='_nolegend_',
+            self.diffractogram.x,
+            self.i_calc + b,
+            color=color_calc,
+            linewidth=calc_linewidth,
+            zorder=4,
+            label="_nolegend_",
         )
 
         # отметки Брэгга
@@ -322,7 +329,9 @@ class Plot:
         span = layout.max_height - layout.depth_below
         margin = span * 0.05
 
-        y_top = layout.max_height + (self.diffractogram.ymax_offset if self.diffractogram.ymax_offset is not None else margin)
+        y_top = layout.max_height + (
+            self.diffractogram.ymax_offset if self.diffractogram.ymax_offset is not None else margin
+        )
 
         self.ax.set_ylim(
             bottom=layout.depth_below - margin,
@@ -342,22 +351,25 @@ class Plot:
             and self.diffractogram.stats.Rwp
             and self.diffractogram.stats.Rwp.value > 0
         ):
-            lines.append(f'$R_{{wp}}={self.diffractogram.stats.Rwp.to_sig_figs(2)}\\%$')
+            lines.append(f"$R_{{wp}}={self.diffractogram.stats.Rwp.to_sig_figs(2)}\\%$")
         if lines:
             self.ax.text(
-                0.02, 0.95, '\n'.join(lines),
+                0.02,
+                0.95,
+                "\n".join(lines),
                 transform=self.ax.transAxes,
-                va='top', ha='left',
-                bbox={'facecolor': 'white', 'alpha': 0.85, 'edgecolor': 'none', 'pad': 1.0},
+                va="top",
+                ha="left",
+                bbox={"facecolor": "white", "alpha": 0.85, "edgecolor": "none", "pad": 1.0},
                 zorder=10,
             )
 
     def draw_phase_legend(
         self,
-        loc: LegendLoc = 'upper right',
+        loc: LegendLoc = "upper right",
         show_rwp: bool = False,
         transparent: bool = True,
-        legend_alignment: str = 'left',
+        legend_alignment: str = "left",
         **kwargs,
     ) -> None:
         handles: list[Line2D] = []
@@ -366,12 +378,10 @@ class Plot:
             label = phase.pretty_name or phase.phase_id
             if self.show_weight and phase.params and phase.params.Weight_Percentage is not None:
                 w_str = "100" if single_phase else phase.params.Weight_Percentage.to_compact()
-                label = rf'{label} $-$ {w_str}%'
+                label = rf"{label} $-$ {w_str}%"
             if self.show_rb and phase.params and phase.params.RBragg is not None:
-                label = rf'{label} ($R_B={phase.params.RBragg.to_sig_figs(2)}\%$)'
-            handles.append(
-                Line2D([0], [0], color=phase.color, linewidth=0, label=label)
-            )
+                label = rf"{label} ($R_B={phase.params.RBragg.to_sig_figs(2)}\%$)"
+            handles.append(Line2D([0], [0], color=phase.color, linewidth=0, label=label))
 
         if (
             show_rwp
@@ -380,13 +390,13 @@ class Plot:
             and self.diffractogram.stats.Rwp.value > 0
         ):
             handles.append(
-                Line2D([0], [0], color='none', label=f'$R_{{wp}}={self.diffractogram.stats.Rwp.to_sig_figs(2)}\\%$')
+                Line2D([0], [0], color="none", label=f"$R_{{wp}}={self.diffractogram.stats.Rwp.to_sig_figs(2)}\\%$")
             )
 
         if not handles:
             return
 
-        bbox_to_anchor = kwargs.pop('bbox_to_anchor', None)
+        bbox_to_anchor = kwargs.pop("bbox_to_anchor", None)
         self._legend_is_outside = False
 
         parsed_outside = parse_outside_legend_loc(loc)
@@ -394,10 +404,10 @@ class Plot:
             bbox, real_loc = parsed_outside
             if bbox_to_anchor is None:
                 bbox_to_anchor = bbox
-            loc = cast('LegendLoc', real_loc)
+            loc = cast("LegendLoc", real_loc)
             self._legend_is_outside = True
-            if 'borderaxespad' not in kwargs:
-                kwargs['borderaxespad'] = 0.0
+            if "borderaxespad" not in kwargs:
+                kwargs["borderaxespad"] = 0.0
 
         legend = self.ax.legend(
             handles=handles,
@@ -405,7 +415,7 @@ class Plot:
             bbox_to_anchor=bbox_to_anchor,
             frameon=True,
             framealpha=0.0 if transparent else 0.8,
-            edgecolor='none',
+            edgecolor="none",
             handlelength=0,
             handletextpad=0,
             alignment=legend_alignment,
@@ -416,7 +426,7 @@ class Plot:
             text.set_color(handle.get_color())
 
     def make_room_for_legend(self, gap_frac: float = 0.05, renderer: Any = None) -> None:
-        if getattr(self, '_legend_is_outside', False):
+        if getattr(self, "_legend_is_outside", False):
             return
         legend = self.ax.get_legend()
         if legend is None:
@@ -438,7 +448,8 @@ class Plot:
         if data_frac <= 0:
             return
 
-        y_min, y_max = self.ax.get_ylim()
+        limits = self.ax.get_ylim()
+        y_min, y_max = limits
         new_top = y_min + (y_max - y_min) / data_frac
         self.ax.set_ylim(top=new_top)
 
@@ -449,10 +460,7 @@ class Plot:
             return
 
         # 1. Получаем сдвиг baseline основного графика
-        layout_main = self.calculate_layout(
-            show_diff=settings.show_diff,
-            show_bragg=settings.show_bragg
-        )
+        layout_main = self.calculate_layout(show_diff=settings.show_diff, show_bragg=settings.show_bragg)
         b_main = layout_main.data_baseline
 
         # Создаем оси врезки
@@ -528,32 +536,26 @@ class Plot:
 
             ax_inset.set_ylim(bottom=y_bottom - margin, top=y_top)
         else:
-            inset_plotter.autoscale_y(
-                show_diff=inset_config.show_diff,
-                show_bragg=inset_config.show_bragg
-            )
+            inset_plotter.autoscale_y(show_diff=inset_config.show_diff, show_bragg=inset_config.show_bragg)
 
         # Оформление тиков врезки
         ax_inset.tick_params(
-            axis='y',
-            which='both',
-            direction='in',
+            axis="y",
+            which="both",
+            direction="in",
             right=True,
             left=inset_config.show_yticks,
             labelleft=inset_config.show_yticklabels,
         )
         ax_inset.tick_params(
-            axis='x',
-            which='both',
-            direction='in',
+            axis="x",
+            which="both",
+            direction="in",
             top=True,
             bottom=inset_config.show_xticks,
             labelbottom=inset_config.show_xticklabels,
         )
-        ax_inset.ticklabel_format(axis='y', style='plain')
+        ax_inset.ticklabel_format(axis="y", style="plain")
 
         # Рисуем линии-индикаторы
-        self.ax.indicate_inset_zoom(ax_inset, edgecolor='black', alpha=0.3)
-
-
-
+        self.ax.indicate_inset_zoom(ax_inset, edgecolor="black", alpha=0.3)

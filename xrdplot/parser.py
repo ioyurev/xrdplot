@@ -1,6 +1,7 @@
 """
 Парсинг текстовых файлов экспорта XRD-данных.
 """
+
 from __future__ import annotations
 
 import io
@@ -23,10 +24,9 @@ from xrdplot.models import (
 logger = logging.getLogger(__name__)
 
 
-
 def _to_float(s: str) -> float:
     """Безопасно переводит строку в float, заменяя запятую на точку."""
-    return float(s.replace(',', '.'))
+    return float(s.replace(",", "."))
 
 
 def _parse_cell_formula_counts(formula_str: str) -> dict[str, float]:
@@ -45,8 +45,8 @@ def _parse_section(lines: list[str], name: str) -> list[str]:
     inside, result = False, []
     for line in lines:
         s = line.strip()
-        if s.startswith('[') and s.endswith(']'):
-            if s == f'[{name}]':
+        if s.startswith("[") and s.endswith("]"):
+            if s == f"[{name}]":
                 inside = True
                 continue
             if inside:
@@ -57,12 +57,13 @@ def _parse_section(lines: list[str], name: str) -> list[str]:
 
 
 def _parse_value(raw: str) -> ValueWithError | None:
-    if not raw or raw == 'N/A':
+    if not raw or raw == "N/A":
         return None
-    parts = raw.replace(',', '.').split('+-')
+    pieces = raw.replace(",", ".").partition("+-")
+    main_text, _separator, error_text = pieces
     try:
-        val = float(parts[0].strip())
-        err = float(parts[1].strip()) if len(parts) > 1 else None
+        val = float(main_text.strip())
+        err = float(error_text.strip()) if error_text else None
         return ValueWithError(val, err)
     except ValueError:
         return None
@@ -82,11 +83,7 @@ def _renormalize_weights(phase_params: dict[str, PhaseParams]) -> dict[str, Phas
     Returns:
         Новый словарь с пересчитанными ``Weight_Percentage``.
     """
-    weights = {
-        pid: p.Weight_Percentage
-        for pid, p in phase_params.items()
-        if p.Weight_Percentage is not None
-    }
+    weights = {pid: p.Weight_Percentage for pid, p in phase_params.items() if p.Weight_Percentage is not None}
     if not weights:
         return phase_params
 
@@ -121,59 +118,72 @@ def parse_hsp_export(
         title:         Заголовок панели на графике.
     """
     filepath = Path(filepath)
-    lines = filepath.read_text(encoding='ansi').split('\n')
+    lines = filepath.read_text(encoding="ansi").split("\n")
 
     # ── глобальные параметры ──────────────────────────────────────────────
     stats_kv: dict[str, ValueWithError] = {}
-    for line in _parse_section(lines, 'GLOBAL_PARAMETERS'):
-        if ':' in line:
-            k, v = line.split(':', 1)
+    for line in _parse_section(lines, "GLOBAL_PARAMETERS"):
+        if ":" in line:
+            pieces = line.partition(":")
+            k, _colon, v = pieces
             p = _parse_value(v.strip())
             if p is not None:
                 stats_kv[k.strip()] = p
 
     stats = RefinementStats(
-        Rwp=stats_kv.get('Rwp'),
-        Rp=stats_kv.get('Rp'),
-        Rexp=stats_kv.get('Rexp'),
-        GOF=stats_kv.get('GOF'),
+        Rwp=stats_kv.get("Rwp"),
+        Rp=stats_kv.get("Rp"),
+        Rexp=stats_kv.get("Rexp"),
+        GOF=stats_kv.get("GOF"),
     )
 
     # ── фазы ─────────────────────────────────────────────────────────────
     phase_params: dict[str, PhaseParams] = {}
-    phases_lines = _parse_section(lines, 'PHASES')
+    phases_lines = _parse_section(lines, "PHASES")
     if phases_lines:
-        headers = phases_lines[0].split('\t')
-        for line in phases_lines[1:]:
-            row = dict(zip(headers, line.split('\t'), strict=False))
-            name = row.get('Title', '').strip()
+        header_line, *phase_rows = phases_lines
+        headers = header_line.split("\t")
+        for line in phase_rows:
+            row = dict(zip(headers, line.split("\t"), strict=False))
+            name = row.get("Title", "").strip()
             if not name:
                 continue
             kv: dict[str, ValueWithError] = {}
-            for key in ('RBragg', 'a', 'b', 'c', 'alpha', 'beta', 'gamma', 'Volume', 'Weight_Percentage', 'FormulaMass'):
+            for key in (
+                "RBragg",
+                "a",
+                "b",
+                "c",
+                "alpha",
+                "beta",
+                "gamma",
+                "Volume",
+                "Weight_Percentage",
+                "FormulaMass",
+            ):
                 p = _parse_value(row.get(key, "").strip())
                 if p is not None:
                     kv[key] = p
 
-            formula_mass = kv.get('FormulaMass')
+            formula_mass = kv.get("FormulaMass")
             if formula_mass is not None:
-                z_units = infer_formula_units_z(_parse_cell_formula_counts(row.get('Formula', '')))
+                z_units = infer_formula_units_z(_parse_cell_formula_counts(row.get("Formula", "")))
                 if z_units > 1:
                     fm_err = formula_mass.error / z_units if formula_mass.error is not None else None
                     formula_mass = ValueWithError(formula_mass.value / z_units, fm_err)
 
             params = PhaseParams(
-                RBragg=kv.get('RBragg'),
-                a=kv.get('a'),
-                b=kv.get('b'),
-                c=kv.get('c'),
-                alpha=kv.get('alpha'),
-                beta=kv.get('beta'),
-                gamma=kv.get('gamma'),
-                Volume=kv.get('Volume'),
-                Weight_Percentage=kv.get('Weight_Percentage'),
+                RBragg=kv.get("RBragg"),
+                a=kv.get("a"),
+                b=kv.get("b"),
+                c=kv.get("c"),
+                alpha=kv.get("alpha"),
+                beta=kv.get("beta"),
+                gamma=kv.get("gamma"),
+                Volume=kv.get("Volume"),
+                Weight_Percentage=kv.get("Weight_Percentage"),
                 FormulaMass=formula_mass,
-                SpaceGroup=row.get('SpaceGroup', "").strip() or None,
+                SpaceGroup=row.get("SpaceGroup", "").strip() or None,
             )
 
             # Пересчитываем объем по методике IUCr, если есть все параметры
@@ -187,22 +197,23 @@ def parse_hsp_export(
     phase_params = _renormalize_weights(phase_params)
 
     # ── точки данных ──────────────────────────────────────────────────────
-    data_lines = _parse_section(lines, 'DATA_POINTS')
+    data_lines = _parse_section(lines, "DATA_POINTS")
     if data_lines:
-        h = data_lines[0].split('\t')
-        pi = h.index('Position')
-        oi = h.index('Observed')
-        ci = h.index('Calculated')
-        bi = h.index('Background') if 'Background' in h else None
-        ei = h.index('ObservedESD') if 'ObservedESD' in h else None
+        header_line, *data_rows = data_lines
+        h = header_line.split("\t")
+        pi = h.index("Position")
+        oi = h.index("Observed")
+        ci = h.index("Calculated")
+        bi = h.index("Background") if "Background" in h else None
+        ei = h.index("ObservedESD") if "ObservedESD" in h else None
         # Колонка ESD необязательна: её пишет только скрипт экспорта начиная со
         # схемы 2.1, и только тогда, когда σ есть у всех точек. Старые файлы её не
         # содержат, и тогда σ не выдумывается.
         wanted = [column for column in (pi, oi, ci, bi, ei) if column is not None]
 
         try:
-            raw_block = '\n'.join(data_lines[1:]).replace(',', '.')
-            arr = np.loadtxt(io.StringIO(raw_block), delimiter='\t', usecols=tuple(wanted), unpack=True)
+            raw_block = "\n".join(data_rows).replace(",", ".")
+            arr = np.loadtxt(io.StringIO(raw_block), delimiter="\t", usecols=tuple(wanted), unpack=True)
             if arr.ndim == 1:
                 arr = arr.reshape(-1, 1)
             loaded = {column: arr[index] for index, column in enumerate(wanted)}
@@ -210,10 +221,10 @@ def parse_hsp_export(
             bkg_arr = loaded[bi] if bi is not None else np.zeros_like(x_arr)
             sigma_arr = loaded[ei] if ei is not None else None
         except (ValueError, TypeError, IndexError) as exc:
-            logger.debug('Vectorized load failed, fallback to line-by-line: %s', exc)
+            logger.debug("Vectorized load failed, fallback to line-by-line: %s", exc)
             positions, observed, calculated, background, esd = [], [], [], [], []
-            for line in data_lines[1:]:
-                parts = line.split('\t')
+            for line in data_rows:
+                parts = line.split("\t")
                 if len(parts) > max(pi, oi, ci):
                     # Разбор атомарный: сначала все четыре величины, потом все
                     # четыре добавления. Иначе битое число оставляет позицию в
@@ -225,7 +236,7 @@ def parse_hsp_export(
                         calc_val = _to_float(parts[ci])
                         bkg_val = _to_float(parts[bi]) if bi is not None else 0.0
                     except (ValueError, IndexError) as err:
-                        logger.debug('Bad data line: %s — %s', line.strip(), err)
+                        logger.debug("Bad data line: %s — %s", line.strip(), err)
                         continue
                     positions.append(pos)
                     observed.append(obs_val)
@@ -237,7 +248,7 @@ def parse_hsp_export(
                         try:
                             esd.append(_to_float(parts[ei]))
                         except (ValueError, IndexError):
-                            esd.append(float('nan'))
+                            esd.append(float("nan"))
             x_arr = np.array(positions)
             obs_arr = np.array(observed)
             calc_arr = np.array(calculated)
@@ -250,33 +261,32 @@ def parse_hsp_export(
     # Полнота σ: колонка с дырами или нечисловым значением игнорируется целиком,
     # а не подменяется частичной полосой. Точки профиля при этом сохраняются.
     if sigma_arr is not None and (
-        sigma_arr.size != x_arr.size
-        or not bool(np.all(np.isfinite(sigma_arr)))
-        or not bool(np.all(sigma_arr >= 0))
+        sigma_arr.size != x_arr.size or not bool(np.all(np.isfinite(sigma_arr))) or not bool(np.all(sigma_arr >= 0))
     ):
         logger.warning(
-            'ObservedESD column in %s is incomplete or holds a non-numeric value; '
-            'sigma is dropped and the reader falls back to sqrt(Y_obs)',
+            "ObservedESD column in %s is incomplete or holds a non-numeric value; "
+            "sigma is dropped and the reader falls back to sqrt(Y_obs)",
             filepath,
         )
         sigma_arr = None
 
     # ── пики ──────────────────────────────────────────────────────────────
     peaks_by_phase: dict[str, list[float]] = {}
-    peaks_lines = _parse_section(lines, 'PEAKS')
+    peaks_lines = _parse_section(lines, "PEAKS")
     if peaks_lines:
-        h = peaks_lines[0].split('\t')
-        pp = h.index('Position')
-        pa = h.index('Assignment')
-        for line in peaks_lines[1:]:
-            parts = line.split('\t')
+        header_line, *peak_rows = peaks_lines
+        h = header_line.split("\t")
+        pp = h.index("Position")
+        pa = h.index("Assignment")
+        for line in peak_rows:
+            parts = line.split("\t")
             if len(parts) > max(pp, pa):
                 try:
                     pos = _to_float(parts[pp])
                     assign = parts[pa].strip()
                     peaks_by_phase.setdefault(assign, []).append(pos)
                 except ValueError as exc:
-                    logger.debug('Bad peak line: %s — %s', line.strip(), exc)
+                    logger.debug("Bad peak line: %s — %s", line.strip(), exc)
 
     # ── Сортировка по умолчанию (в порядке появления в файле) ────────────
     sorted_phases = list(peaks_by_phase.keys())
@@ -288,16 +298,18 @@ def parse_hsp_export(
         pretty_name = (pretty_names or {}).get(phase_id, phase_id)
         p_params = phase_params.get(phase_id)
 
-        phases.append(Phase(
-            phase_id=phase_id,
-            angles=np.array(angles),
-            pretty_name=pretty_name,
-            color=None,
-            params=p_params,
-        ))
+        phases.append(
+            Phase(
+                phase_id=phase_id,
+                angles=np.array(angles),
+                pretty_name=pretty_name,
+                color=None,
+                params=p_params,
+            )
+        )
 
     if len(x_arr) == 0:
-        logger.warning('No data points in %s', filepath)
+        logger.warning("No data points in %s", filepath)
 
     return Diffractogram(
         x=x_arr,

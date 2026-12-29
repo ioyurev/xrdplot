@@ -1,6 +1,7 @@
 """
 Генерация таблиц параметров уточнения в форматах Markdown и Word (через Pandoc).
 """
+
 from __future__ import annotations
 
 import logging
@@ -15,6 +16,12 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
+
+
+def _screw_axis_latex(match: re.Match[str], group: int) -> str:
+    """Преобразует двухзначную винтовую ось (например, ``21``) в LaTeX-индекс ``2_1``."""
+    digits = match.group(group)
+    return f"{digits[:1]}_{{{digits[1:]}}}"
 
 
 def _format_cell_parameters(p: PhaseParams) -> str:
@@ -134,23 +141,24 @@ def format_space_group(sg: str | None) -> str:
         # а независимые направления симметрии (например, P 4 3 2, R 3 2, P 2 3) разделены пробелами.
         tokens = sg_str.split()
         if tokens:
-            tokens[0] = tokens[0].upper()
+            first_token, *other_tokens = tokens
+            tokens = [first_token.upper(), *other_tokens]
         formatted_tokens: list[str] = []
         for tok in tokens:
             t = re.sub(r"([2346])_([1-5])", r"\1_{\2}", tok)
-            t = re.sub(r"(?<![0-9_])(21|3[12]|4[123]|6[1-5])(?![0-9])", lambda m_s: f"{m_s.group(1)[0]}_{{{m_s.group(1)[1]}}}", t)
+            t = re.sub(r"(?<![0-9_])(21|3[12]|4[123]|6[1-5])(?![0-9])", lambda m_s: _screw_axis_latex(m_s, 1), t)
             formatted_tokens.append(t)
         canonical = "".join(formatted_tokens)
     else:
         canonical = re.sub(r"([2346])_([1-5])", r"\1_{\2}", sg_str)
         canonical = re.sub(
             r"(21|3[12]|4[123]|6[1-5])(?=/)",
-            lambda m_s: f"{m_s.group(1)[0]}_{{{m_s.group(1)[1]}}}",
+            lambda m_s: _screw_axis_latex(m_s, 1),
             canonical,
         )
         canonical = re.sub(
             r"^([PABCIRF])(21|3[12]|4[123]|6[1-5])$",
-            lambda m_s: f"{m_s.group(1)}{m_s.group(2)[0]}_{{{m_s.group(2)[1]}}}",
+            lambda m_s: f"{m_s.group(1)}{_screw_axis_latex(m_s, 2)}",
             canonical,
         )
 
@@ -180,11 +188,13 @@ def generate_parameter_table(
     ]
     if settings.show_mole_percentage:
         headers.append("Contents, mol %")
-    headers.extend([
-        "Space Group",
-        "Unit cell parameters",
-        "Rwp, Rp, χ²",
-    ])
+    headers.extend(
+        [
+            "Space Group",
+            "Unit cell parameters",
+            "Rwp, Rp, χ²",
+        ]
+    )
 
     md_lines = []
     # Шапка таблицы
@@ -206,9 +216,7 @@ def generate_parameter_table(
             phase_name = phase.pretty_name or phase.phase_id
             p = phase.params
             weight_str = (
-                "100"
-                if single_phase
-                else (p.Weight_Percentage.to_compact() if (p and p.Weight_Percentage) else "")
+                "100" if single_phase else (p.Weight_Percentage.to_compact() if (p and p.Weight_Percentage) else "")
             )
             sg_str = format_space_group(p.SpaceGroup) if p else "N/A"
             cell_str = _format_cell_parameters(p) if p else ""
@@ -227,11 +235,13 @@ def generate_parameter_table(
                 mole_str = mole_val.to_compact() if mole_val else ""
                 row.append(mole_str)
 
-            row.extend([
-                sg_str,
-                cell_str,
-                stats_cell,
-            ])
+            row.extend(
+                [
+                    sg_str,
+                    cell_str,
+                    stats_cell,
+                ]
+            )
             md_lines.append("| " + " | ".join(row) + " |")
 
     md_table = "\n".join(md_lines)

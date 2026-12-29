@@ -1,6 +1,7 @@
 """
 Сборка многопанельной фигуры.
 """
+
 from __future__ import annotations
 
 import logging
@@ -24,29 +25,29 @@ logger = logging.getLogger(__name__)
 
 
 LegendLoc = Literal[
-    'best',
-    'upper right',
-    'upper left',
-    'lower left',
-    'lower right',
-    'right',
-    'center left',
-    'center right',
-    'lower center',
-    'upper center',
-    'center',
-    'outside right upper',
-    'outside right center',
-    'outside right lower',
-    'outside left upper',
-    'outside left center',
-    'outside left lower',
-    'outside upper left',
-    'outside upper center',
-    'outside upper right',
-    'outside lower left',
-    'outside lower center',
-    'outside lower right',
+    "best",
+    "upper right",
+    "upper left",
+    "lower left",
+    "lower right",
+    "right",
+    "center left",
+    "center right",
+    "lower center",
+    "upper center",
+    "center",
+    "outside right upper",
+    "outside right center",
+    "outside right lower",
+    "outside left upper",
+    "outside left center",
+    "outside left lower",
+    "outside upper left",
+    "outside upper center",
+    "outside upper right",
+    "outside lower left",
+    "outside lower center",
+    "outside lower right",
 ]
 
 
@@ -114,13 +115,13 @@ class Settings:
     show_diff: bool = True
     show_sigma_band: bool = False
     sigma_band_multiplier: float = 3.0
-    sigma_band_color: str = 'gray'
+    sigma_band_color: str = "gray"
     sigma_band_alpha: float = 0.25
     show_rb: bool = False
-    show_rwp: str | bool = 'legend'
+    show_rwp: str | bool = "legend"
     show_weight: bool = True
     show_mole_percentage: bool = False
-    phase_ordering: Literal['global', 'weight'] = 'global'
+    phase_ordering: Literal["global", "weight"] = "global"
     """
         phase_ordering:     Режим сортировки фаз на панелях:
                             'global' — одинаковый порядок для всех панелей (на основе первого упоминания);
@@ -128,14 +129,14 @@ class Settings:
     """
     legend_no_overlap: bool = True
     legend_transparent: bool = True
-    legend_alignment: Literal['left', 'center', 'right'] = 'right'
+    legend_alignment: Literal["left", "center", "right"] = "right"
     legend_ncols: int = 1
-    xlabel: str = '2θ, degrees'
-    ylabel: str = '$I$, cts'
-    panel_letters: str = 'abcdefghijklmnopqrstuvwxyz'
-    color_obs: str = 'red'
-    color_calc: str = 'black'
-    color_diff: str = 'gray'
+    xlabel: str = "2θ, degrees"
+    ylabel: str = "$I$, cts"
+    panel_letters: str = "abcdefghijklmnopqrstuvwxyz"
+    color_obs: str = "red"
+    color_calc: str = "black"
+    color_diff: str = "gray"
     xlim: tuple[float, float] = (15.0, 60.0)
     ncols: int = 2
     panel_size: tuple[float, float] = (4, 3.5)
@@ -144,15 +145,14 @@ class Settings:
     yscale: Callable[[np.ndarray], np.ndarray] | None = None
     marker_size: float = 3.0
     calc_linewidth: float = 1.5
-    legend_loc: LegendLoc = 'best'
+    legend_loc: LegendLoc = "best"
     show_panel_labels: bool = True
-    panel_label_position: Literal['inside', 'outside'] = 'inside'
+    panel_label_position: Literal["inside", "outside"] = "inside"
     report_path: str | Path | None = "xrdplot_report.md"
     save_docx: bool = False
     table_fig_prefix: str = "1"
     gap_by_last_degrees: float | None = None
     legend_fontsize: float | None = None
-
 
 
 def _make_axes(fig: Figure, n: int, ncols: int) -> list[Axes]:
@@ -161,17 +161,19 @@ def _make_axes(fig: Figure, n: int, ncols: int) -> list[Axes]:
     gs = gridspec.GridSpec(nrows, ncols * 2, figure=fig)
     axes: list[Axes] = []
     for idx in range(n):
-        row, col = divmod(idx, ncols)
+        cell = divmod(idx, ncols)
+        row, col = cell
         if row < nrows - 1 or last_k == ncols:
-            ax = fig.add_subplot(gs[row, col * 2: col * 2 + 2])
+            ax = fig.add_subplot(gs[row, col * 2 : col * 2 + 2])
         else:
             offset = ncols - last_k
             c = idx - (nrows - 1) * ncols
             start = offset + c * 2
-            ax = fig.add_subplot(gs[row, start: start + 2])
+            ax = fig.add_subplot(gs[row, start : start + 2])
         axes.append(ax)
+    first_axis = next(iter(axes))
     for ax in axes[1:]:
-        ax.sharex(axes[0])
+        ax.sharex(first_axis)
     return axes
 
 
@@ -191,7 +193,7 @@ def _info_markdown(
         s = diff.stats
         lines.append("**Статистика уточнения**")
         lines.append("")
-        for nm, v in (('Rexp', s.Rexp), ('Rp', s.Rp), ('Rwp', s.Rwp), ('GOF', s.GOF)):
+        for nm, v in (("Rexp", s.Rexp), ("Rp", s.Rp), ("Rwp", s.Rwp), ("GOF", s.GOF)):
             lines.append(f"- {nm} = {v}" if v else f"- {nm} = —")
         lines.append("")
     if diff.phases:
@@ -200,36 +202,33 @@ def _info_markdown(
         lines.append("")
         for phase in diff.phases:
             raw_label = phase.pretty_name or phase.phase_id
-            plain = (
-                raw_label.replace('$', '').replace('_', '')
-                         .replace('^', '').replace('{', '').replace('}', '')
-            )
+            plain = raw_label.replace("$", "").replace("_", "").replace("^", "").replace("{", "").replace("}", "")
             p = phase.params
             parts: list[str] = []
             if p and p.Weight_Percentage and show_weight:
                 w_str = p.Weight_Percentage.to_compact()
                 mole_val = mole_percentages.get(phase.phase_id)
                 if mole_val is not None:
-                    parts.append(f'{w_str} wt.%')
-                    parts.append(f'{mole_val.to_compact()} mol.%')
+                    parts.append(f"{w_str} wt.%")
+                    parts.append(f"{mole_val.to_compact()} mol.%")
                 else:
-                    parts.append(f'{w_str}%')
+                    parts.append(f"{w_str}%")
             elif phase.phase_id in mole_percentages:
                 mole_val = mole_percentages[phase.phase_id]
-                parts.append(f'{mole_val.to_compact()} mol.%')
+                parts.append(f"{mole_val.to_compact()} mol.%")
 
-            suffix = f" — {', '.join(parts)}" if parts else ''
+            suffix = f" — {', '.join(parts)}" if parts else ""
             lines.append(f"### {plain}{suffix}")
             if p:
                 lines.extend(
                     f"- {item}"
                     for item in [
-                        f'RB = {p.RBragg.to_sig_figs(2)}%' if p.RBragg else None,
-                        f'SpaceGroup = {p.SpaceGroup}' if p.SpaceGroup else None,
-                        f'a = {p.a}' if p.a else None,
-                        f'b = {p.b}' if p.b else None,
-                        f'c = {p.c}' if p.c else None,
-                        f'V = {p.Volume}' if p.Volume else None,
+                        f"RB = {p.RBragg.to_sig_figs(2)}%" if p.RBragg else None,
+                        f"SpaceGroup = {p.SpaceGroup}" if p.SpaceGroup else None,
+                        f"a = {p.a}" if p.a else None,
+                        f"b = {p.b}" if p.b else None,
+                        f"c = {p.c}" if p.c else None,
+                        f"V = {p.Volume}" if p.Volume else None,
                     ]
                     if item
                 )
@@ -257,17 +256,19 @@ def build_figure(
     figsize = settings.figsize or (pw * ncols, ph * nrows)
 
     if n == 1:
-        fig, ax0 = plt.subplots(1, 1, figsize=figsize, dpi=settings.dpi)
+        created = plt.subplots(1, 1, figsize=figsize, dpi=settings.dpi)
+        fig, ax0 = created
         axes: list[Axes] = [ax0]
     else:
         fig = plt.figure(figsize=figsize, dpi=settings.dpi)
         axes = _make_axes(fig=fig, n=n, ncols=ncols)
 
     def on_resize(event: Any) -> None:
-        w_in, h_in = fig.get_size_inches()
+        size_inches = fig.get_size_inches()
+        w_in, h_in = size_inches
         logger.debug("Figure resized: %.2fx%.2f inches (%sx%s px)", w_in, h_in, event.width, event.height)
 
-    fig.canvas.mpl_connect('resize_event', on_resize)
+    fig.canvas.mpl_connect("resize_event", on_resize)
 
     # 1. Наполнение реестра цветов и сквозная раскраска фаз
     color_registry: dict[str, tuple | str] = {}
@@ -297,11 +298,13 @@ def build_figure(
 
     for i, (ax, diff) in enumerate(zip(axes, diffractograms, strict=True)):
         # Сортировка фаз на текущей панели
-        if settings.phase_ordering == 'weight':
+        if settings.phase_ordering == "weight":
+
             def get_weight(phase: Phase) -> float:
                 if phase.params and phase.params.Weight_Percentage is not None:
                     return phase.params.Weight_Percentage.value
                 return -1.0
+
             diff.phases = sorted(diff.phases, key=get_weight, reverse=True)
         else:  # settings.phase_ordering == 'global'
             order_index = {pid: idx for idx, pid in enumerate(global_phase_order)}
@@ -344,7 +347,7 @@ def build_figure(
         )
         plotter.autoscale_y(show_diff=settings.show_diff, show_bragg=settings.show_bragg)
 
-        if settings.show_rwp == 'text':
+        if settings.show_rwp == "text":
             plotter.draw_labels()
 
         if settings.show_bragg:
@@ -353,13 +356,13 @@ def build_figure(
 
             legend_kwargs = {}
             if fontsize is not None:
-                legend_kwargs['fontsize'] = fontsize
+                legend_kwargs["fontsize"] = fontsize
             if settings.legend_ncols > 1:
-                legend_kwargs['ncol'] = settings.legend_ncols
+                legend_kwargs["ncol"] = settings.legend_ncols
 
             plotter.draw_phase_legend(
                 loc=settings.legend_loc,
-                show_rwp=(settings.show_rwp == 'legend'),
+                show_rwp=(settings.show_rwp == "legend"),
                 transparent=settings.legend_transparent,
                 legend_alignment=settings.legend_alignment,
                 **legend_kwargs,
@@ -367,25 +370,27 @@ def build_figure(
 
         plotter.draw_inset(settings)
 
-        ax.tick_params(axis='both', which='both', direction='in', top=True, right=True)
+        ax.tick_params(axis="both", which="both", direction="in", top=True, right=True)
         ax.set_xlim(*settings.xlim)
-        ax.ticklabel_format(axis='y', style='plain')
+        ax.ticklabel_format(axis="y", style="plain")
 
         if settings.show_panel_labels:
-            if settings.panel_label_position == 'outside':
+            if settings.panel_label_position == "outside":
                 # Размещаем снаружи над верхним левым углом (не перекрывает пики и тики)
                 ax.set_title(
-                    f'({settings.panel_letters[i]})',
-                    loc='left',
+                    f"({settings.panel_letters[i]})",
+                    loc="left",
                     fontsize=16,
                 )
             else:
                 # Изначальный вариант внутри области графика
                 ax.text(
-                    0.02, 0.98, f'({settings.panel_letters[i]})',
+                    0.02,
+                    0.98,
+                    f"({settings.panel_letters[i]})",
                     transform=ax.transAxes,
-                    va='top',
-                    ha='left',
+                    va="top",
+                    ha="left",
                     fontsize=16,
                 )
 
@@ -401,8 +406,9 @@ def build_figure(
             p.make_room_for_legend(renderer=renderer)
 
     if n == 1:
-        axes[0].set_xlabel(settings.xlabel)
-        axes[0].set_ylabel(settings.ylabel)
+        single_axis = next(iter(axes))
+        single_axis.set_xlabel(settings.xlabel)
+        single_axis.set_ylabel(settings.ylabel)
         syl = None
     else:
         syl = fig.supylabel(settings.ylabel)
@@ -414,7 +420,8 @@ def build_figure(
         main_axes = axes[:last_row_start]
         y_top = max(a.get_position().y1 for a in main_axes)
         y_bot = min(a.get_position().y0 for a in main_axes)
-        x, _ = syl.get_position()
+        position = syl.get_position()
+        x, _ = position
         syl.set_position((x, (y_top + y_bot) / 2))
 
     # Единый Markdown-отчёт: сводка по панелям и таблица параметров в одном файле.

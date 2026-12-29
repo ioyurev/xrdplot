@@ -5,6 +5,7 @@
 """
 
 import logging
+from typing import Any, NamedTuple
 
 import numpy as np
 import pytest
@@ -24,23 +25,28 @@ def _diffractogram(sigma=None):
     return Diffractogram(x=x, i_obs=obs, i_calc=calc, sigma=sigma)
 
 
-def _plot(diff, **kwargs):
+class _Plotted(NamedTuple):
+    fig: Any
+    plot: Plot
+
+
+def _plot(diff, **kwargs) -> _Plotted:
     import matplotlib.pyplot as plt
 
     fig = plt.figure()
     ax = fig.add_subplot(111)
-    return fig, Plot(ax=ax, diffractogram=diff, **kwargs)
+    return _Plotted(fig=fig, plot=Plot(ax=ax, diffractogram=diff, **kwargs))
 
 
 def test_sigma_defaults_to_poisson_from_observed_counts():
     diff = _diffractogram()
-    _fig, plot = _plot(diff)
+    plot = _plot(diff).plot
     assert np.allclose(plot.sigma, np.sqrt(diff.i_obs))
 
 
 def test_explicit_sigma_is_used_and_scaled_by_normalization():
     diff = _diffractogram(sigma=np.full(N_POINTS, 10.0))
-    _fig, plot = _plot(diff, normalize=True)
+    plot = _plot(diff, normalize=True).plot
     assert np.allclose(plot.sigma, 10.0 / float(np.max(diff.i_obs)))
 
 
@@ -51,14 +57,12 @@ def test_sigma_shape_mismatch_is_refused():
 
 
 def test_band_lowers_the_layout_so_it_is_not_clipped():
-    _fig, plot = _plot(_diffractogram(), show_sigma_band=True)
+    plot = _plot(_diffractogram(), show_sigma_band=True).plot
     layout = plot.calculate_layout(show_diff=True)
     assert layout.depth_below == pytest.approx(-3.0 * float(np.max(plot.sigma)))
 
-    _fig2, plain = _plot(_diffractogram())
-    assert plain.calculate_layout(show_diff=True).depth_below == pytest.approx(
-        float(np.min(plain.i_diff))
-    )
+    plain = _plot(_diffractogram()).plot
+    assert plain.calculate_layout(show_diff=True).depth_below == pytest.approx(float(np.min(plain.i_diff)))
 
 
 def test_band_is_drawn_only_when_requested():
@@ -72,7 +76,8 @@ def test_band_is_drawn_only_when_requested():
     fig_off = build_figure([_diffractogram()], Settings(show_sigma_band=False, **shared))
 
     def bands(fig):
-        return [c for c in fig.axes[0].collections if isinstance(c, PolyCollection)]
+        main_axis = next(iter(fig.axes))
+        return [c for c in main_axis.collections if isinstance(c, PolyCollection)]
 
     assert len(bands(fig_on)) == 1
     assert len(bands(fig_off)) == 0
@@ -80,7 +85,7 @@ def test_band_is_drawn_only_when_requested():
 
 def test_band_is_refused_under_nonlinear_yscale(caplog):
     with caplog.at_level(logging.WARNING):
-        _fig, _plot_obj = _plot(_diffractogram(), show_sigma_band=True, yscale=np.sqrt)
+        _plot(_diffractogram(), show_sigma_band=True, yscale=np.sqrt)
     assert any("linear intensity axis" in record.message for record in caplog.records)
 
 
@@ -108,7 +113,7 @@ def test_sigma_band_keeps_clear_of_the_data_zone():
     diff_max < 3σ они пересекались. Проба численная, а не «на глаз».
     """
     diff = _diffractogram(sigma=np.full(N_POINTS, 50.0))
-    _fig, plot = _plot(diff, show_sigma_band=True)
+    plot = _plot(diff, show_sigma_band=True).plot
     layout = plot.calculate_layout(show_diff=True)
 
     band_top = 3.0 * float(np.max(plot.sigma))
