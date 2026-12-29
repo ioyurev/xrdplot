@@ -42,7 +42,12 @@ interface DragState {
   plotBox: { x: number; y: number; w: number; h: number };
   initialBounds?: [number, number, number, number];
   initialOffset?: [number, number];
+  moved?: boolean;
 }
+
+const DRAG_THRESHOLD_PX = 3;
+const KEYBOARD_STEP = 0.01;
+const KEYBOARD_STEP_COARSE = 0.05;
 
 function formatTickNumber(v: number): string {
   if (Math.abs(v) < 1e-10) return '0';
@@ -198,15 +203,26 @@ export const XrdFigureSvg: React.FC<XrdFigureSvgProps> = ({
   };
 
   // Обработка drag-n-drop врезок и легенды
+  const startDrag = (event: React.PointerEvent, next: DragState): void => {
+    svgRef.current?.setPointerCapture?.(event.pointerId);
+    setDrag({ ...next, moved: false });
+  };
+
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>): void => {
     if (!drag) return;
     const svgEl = svgRef.current;
     if (!svgEl) return;
+    const rawDx = e.clientX - drag.startClientX;
+    const rawDy = e.clientY - drag.startClientY;
+    if (!drag.moved) {
+      if (Math.hypot(rawDx, rawDy) < DRAG_THRESHOLD_PX) return;
+      setDrag({ ...drag, moved: true });
+    }
     const rect = svgEl.getBoundingClientRect();
     const scaleX = widthPx / Math.max(1, rect.width);
     const scaleY = heightPx / Math.max(1, rect.height);
-    const dx = (e.clientX - drag.startClientX) * scaleX;
-    const dy = (e.clientY - drag.startClientY) * scaleY;
+    const dx = rawDx * scaleX;
+    const dy = rawDy * scaleY;
     const { plotBox } = drag;
 
     if (drag.kind === 'inset-move' && drag.initialBounds) {
@@ -237,8 +253,81 @@ export const XrdFigureSvg: React.FC<XrdFigureSvgProps> = ({
     }
   };
 
-  const handlePointerUp = (): void => {
+  const handlePointerUp = (e?: React.PointerEvent<SVGSVGElement>): void => {
+    if (e && svgRef.current?.hasPointerCapture?.(e.pointerId)) {
+      svgRef.current.releasePointerCapture(e.pointerId);
+    }
     if (drag) setDrag(null);
+  };
+
+  const applyInsetNudge = (
+    idx: number,
+    inset: InsetSettings,
+    dx: number,
+    dy: number,
+    resize: boolean,
+  ): void => {
+    const [bx, by, bw, bh] = inset.bounds;
+    let next: [number, number, number, number];
+    if (resize) {
+      const nw = Math.max(0.15, Math.min(0.96 - bx, bw + dx));
+      const nh = Math.max(0.15, Math.min(0.96 - by, bh + dy));
+      next = [bx, by, nw, nh];
+    } else {
+      const nx = Math.max(0.02, Math.min(0.98 - bw, bx + dx));
+      const ny = Math.max(0.02, Math.min(0.98 - bh, by + dy));
+      next = [nx, ny, bw, bh];
+    }
+    onUpdateInset(idx, {
+      ...inset,
+      bounds: [
+        Number(next[0].toFixed(3)),
+        Number(next[1].toFixed(3)),
+        Number(next[2].toFixed(3)),
+        Number(next[3].toFixed(3)),
+      ],
+    });
+  };
+
+  const handleInsetKeyDown = (
+    e: React.KeyboardEvent,
+    idx: number,
+    inset: InsetSettings,
+  ): void => {
+    const step = e.shiftKey ? KEYBOARD_STEP_COARSE : KEYBOARD_STEP;
+    const resize = e.altKey;
+    let handled = true;
+    if (e.key === 'ArrowLeft') applyInsetNudge(idx, inset, -step, 0, resize);
+    else if (e.key === 'ArrowRight') applyInsetNudge(idx, inset, step, 0, resize);
+    else if (e.key === 'ArrowUp') applyInsetNudge(idx, inset, 0, step, resize);
+    else if (e.key === 'ArrowDown') applyInsetNudge(idx, inset, 0, -step, resize);
+    else handled = false;
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+      onSelectPanel(idx);
+    }
+  };
+
+  const handleLegendKeyDown = (
+    e: React.KeyboardEvent,
+    idx: number,
+    offset: [number, number],
+  ): void => {
+    const step = e.shiftKey ? KEYBOARD_STEP_COARSE : KEYBOARD_STEP;
+    let handled = true;
+    if (e.key === 'ArrowLeft') onUpdateLegendOffset(idx, [offset[0] - step, offset[1]]);
+    else if (e.key === 'ArrowRight') onUpdateLegendOffset(idx, [offset[0] + step, offset[1]]);
+    else if (e.key === 'ArrowUp') onUpdateLegendOffset(idx, [offset[0], offset[1] - step]);
+    else if (e.key === 'ArrowDown') onUpdateLegendOffset(idx, [offset[0], offset[1] + step]);
+    else if (e.key === 'Home' || e.key === 'Delete' || e.key === 'Backspace') {
+      onUpdateLegendOffset(idx, null);
+    } else handled = false;
+    if (handled) {
+      e.preventDefault();
+      e.stopPropagation();
+      onSelectPanel(idx);
+    }
   };
 
   if (diffractograms.length === 0) {
@@ -331,7 +420,24 @@ export const XrdFigureSvg: React.FC<XrdFigureSvgProps> = ({
             const pts = buildPolylinePoints(prof.x, prof.iObs, xScale, yScale, b);
             const labelY = yScale(b + spans[idx].lo + 0.35 * spans[idx].span);
             return (
-              <g key={diff.id} onClick={() => onSelectPanel(idx)} style={{ cursor: 'pointer' }}>
+              <g
+                key={diff.id}
+                onClick={() => onSelectPanel(idx)}
+                style={{ cursor: 'pointer' }}
+                tabIndex={0}
+                role="button"
+                aria-label={
+                  settings.locale === 'ru'
+                    ? `Выбрать панель ${idx + 1}: ${diff.title}`
+                    : `Select panel ${idx + 1}: ${diff.title}`
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectPanel(idx);
+                  }
+                }}
+              >
                 <polyline
                   fill="none"
                   stroke={curveColor}
@@ -454,8 +560,14 @@ export const XrdFigureSvg: React.FC<XrdFigureSvgProps> = ({
       style={{ fontFamily: settings.fontFamily, background: '#ffffff', userSelect: 'none' }}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onPointerLeave={handlePointerUp}
     >
+      <title>
+        {settings.locale === 'ru'
+          ? 'Дифрактограмма XRD: выберите панель, двигайте легенду и врезку'
+          : 'XRD diffractogram: select a panel, move the legend and inset'}
+      </title>
       <rect x={0} y={0} width={widthPx} height={heightPx} fill="#ffffff" />
 
       {placements.map((pl) => {
@@ -587,7 +699,26 @@ export const XrdFigureSvg: React.FC<XrdFigureSvgProps> = ({
         const isSelected = idx === selectedPanelIndex;
 
         return (
-          <g key={diff.id} onClick={() => onSelectPanel(idx)}>
+          <g
+            key={diff.id}
+            onClick={() => onSelectPanel(idx)}
+            style={{ cursor: diffractograms.length > 1 ? 'pointer' : 'default' }}
+            tabIndex={diffractograms.length > 1 ? 0 : undefined}
+            role={diffractograms.length > 1 ? 'button' : undefined}
+            aria-label={
+              diffractograms.length > 1
+                ? settings.locale === 'ru'
+                  ? `Выбрать панель ${idx + 1}: ${diff.title}`
+                  : `Select panel ${idx + 1}: ${diff.title}`
+                : undefined
+            }
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.key === ' ') && diffractograms.length > 1) {
+                e.preventDefault();
+                onSelectPanel(idx);
+              }
+            }}
+          >
             <defs>
               <clipPath id={clipId}>
                 <rect x={box.x} y={box.y} width={box.w} height={box.h} />
@@ -727,11 +858,19 @@ export const XrdFigureSvg: React.FC<XrdFigureSvgProps> = ({
                   fill="#ffffff"
                   stroke="#111111"
                   strokeWidth={0.9}
-                  style={{ cursor: 'move' }}
+                  style={{ cursor: 'move', touchAction: 'none' }}
+                  tabIndex={0}
+                  role="group"
+                  aria-label={
+                    settings.locale === 'ru'
+                      ? 'Врезка: стрелки — переместить, Alt+стрелки — изменить размер'
+                      : 'Inset: arrows move, Alt+arrows resize'
+                  }
+                  onKeyDown={(e) => handleInsetKeyDown(e, idx, inset)}
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     onSelectPanel(idx);
-                    setDrag({
+                    startDrag(e, {
                       kind: 'inset-move',
                       panelIndex: idx,
                       startClientX: e.clientX,
@@ -859,11 +998,25 @@ export const XrdFigureSvg: React.FC<XrdFigureSvgProps> = ({
                   fill="#2563eb"
                   stroke="#ffffff"
                   strokeWidth={1}
-                  style={{ cursor: 'nesw-resize' }}
+                  style={{ pointerEvents: 'none' }}
+                />
+                <rect
+                  data-export-ignore="true"
+                  x={insetGeometry.ix + insetGeometry.iw - 16}
+                  y={insetGeometry.iy - 16}
+                  width={32}
+                  height={32}
+                  fill="rgba(0, 0, 0, 0)"
+                  style={{ cursor: 'nesw-resize', touchAction: 'none' }}
+                  aria-label={
+                    settings.locale === 'ru'
+                      ? 'Изменить размер врезки'
+                      : 'Resize inset'
+                  }
                   onPointerDown={(e) => {
                     e.stopPropagation();
                     onSelectPanel(idx);
-                    setDrag({
+                    startDrag(e, {
                       kind: 'inset-resize',
                       panelIndex: idx,
                       startClientX: e.clientX,
@@ -973,14 +1126,28 @@ export const XrdFigureSvg: React.FC<XrdFigureSvgProps> = ({
                 </g>
               )}
 
-            {/* Легенда фаз (перетаскиваемая мышью) */}
+            {/* Легенда фаз (перетаскиваемая мышью и стрелками) */}
             {legendEntries.length > 0 && (
               <g
-                style={{ cursor: 'grab' }}
+                style={{ cursor: 'grab', touchAction: 'none' }}
+                tabIndex={0}
+                role="button"
+                aria-label={
+                  settings.locale === 'ru'
+                    ? 'Легенда фаз: стрелки — переместить, Backspace — сбросить положение'
+                    : 'Phase legend: arrows move, Backspace resets position'
+                }
+                onKeyDown={(e) =>
+                  handleLegendKeyDown(
+                    e,
+                    idx,
+                    diff.legendOffset ? [diff.legendOffset[0], diff.legendOffset[1]] : [0, 0],
+                  )
+                }
                 onPointerDown={(e) => {
                   e.stopPropagation();
                   onSelectPanel(idx);
-                  setDrag({
+                  startDrag(e, {
                     kind: 'legend-move',
                     panelIndex: idx,
                     startClientX: e.clientX,

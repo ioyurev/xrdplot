@@ -115,6 +115,10 @@
         "web/src/core/mathText.tsx",
         "web/src/core/tableExport.ts",
         "web/src/core/figureExport.ts",
+        "web/src/core/persistence.ts",
+        "web/src/core/userMessages.ts",
+        "web/src/components/NumberField.tsx",
+        "web/src/components/useModalFocus.ts",
         "web/src/components/XrdFigureSvg.tsx",
         "web/src/components/HelpModal.tsx",
         "web/src/components/DiagnosticLogModal.tsx",
@@ -134,7 +138,8 @@
       "patterns": [
         "web/src/core/parsers.test.ts",
         "web/src/core/layout.test.ts",
-        "web/src/core/export.test.ts"
+        "web/src/core/export.test.ts",
+        "web/src/core/persistence.test.ts"
       ],
       "default": false,
       "description": "Модульные тесты Vitest для кристаллографии, компоновки, экспорта и клиентских парсеров .hpf / .txt",
