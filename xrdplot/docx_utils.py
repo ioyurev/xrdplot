@@ -1,4 +1,5 @@
 """Утилиты для постобработки документов DOCX, сгенерированных Pandoc."""
+
 from __future__ import annotations
 
 import logging
@@ -9,14 +10,14 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 TBL_BORDERS_XML = (
-    '<w:tblBorders>'
+    "<w:tblBorders>"
     '<w:top w:val="single" w:sz="4" w:space="0" w:color="auto"/>'
     '<w:left w:val="single" w:sz="4" w:space="0" w:color="auto"/>'
     '<w:bottom w:val="single" w:sz="4" w:space="0" w:color="auto"/>'
     '<w:right w:val="single" w:sz="4" w:space="0" w:color="auto"/>'
     '<w:insideH w:val="single" w:sz="4" w:space="0" w:color="auto"/>'
     '<w:insideV w:val="single" w:sz="4" w:space="0" w:color="auto"/>'
-    '</w:tblBorders>'
+    "</w:tblBorders>"
 )
 
 
@@ -41,33 +42,31 @@ def format_docx_tables(
         tbl_pr = m.group(0)
 
         if autofit:
-            if re.search(r'<w:tblW\s+[^/>]*/>', tbl_pr):
+            if re.search(r"<w:tblW\s+[^/>]*/>", tbl_pr):
                 tbl_pr = re.sub(
-                    r'<w:tblW\s+[^/>]*/>',
+                    r"<w:tblW\s+[^/>]*/>",
                     '<w:tblW w:type="auto" w:w="0" />',
                     tbl_pr,
                 )
             else:
-                tbl_pr = tbl_pr[:-10] + '<w:tblW w:type="auto" w:w="0" />' + '</w:tblPr>'
+                tbl_pr = tbl_pr[:-10] + '<w:tblW w:type="auto" w:w="0" />' + "</w:tblPr>"
 
-            if '<w:tblLayout' in tbl_pr:
+            if "<w:tblLayout" in tbl_pr:
                 tbl_pr = re.sub(
-                    r'<w:tblLayout\s+[^/>]*/>',
+                    r"<w:tblLayout\s+[^/>]*/>",
                     '<w:tblLayout w:type="autofit" />',
                     tbl_pr,
                 )
             else:
-                tbl_pr = tbl_pr[:-10] + '<w:tblLayout w:type="autofit" />' + '</w:tblPr>'
+                tbl_pr = tbl_pr[:-10] + '<w:tblLayout w:type="autofit" />' + "</w:tblPr>"
 
         if borders and "<w:tblBorders>" not in tbl_pr and "<w:tblBorders/>" not in tbl_pr:
-            tbl_pr = tbl_pr[:-10] + TBL_BORDERS_XML + '</w:tblPr>'
+            tbl_pr = tbl_pr[:-10] + TBL_BORDERS_XML + "</w:tblPr>"
 
         return tbl_pr
 
     try:
-        with zipfile.ZipFile(p, "r") as zin, zipfile.ZipFile(
-            temp_path, "w", compression=zipfile.ZIP_DEFLATED
-        ) as zout:
+        with zipfile.ZipFile(p, "r") as zin, zipfile.ZipFile(temp_path, "w", compression=zipfile.ZIP_DEFLATED) as zout:
             for item in zin.infolist():
                 content = zin.read(item.filename)
                 if item.filename == "word/document.xml":
@@ -82,13 +81,13 @@ def format_docx_tables(
                         # Удаляем жесткую фиксацию ширин колонок в tblGrid
                         xml_text = re.sub(
                             r'<w:gridCol\s+w:w="\d+"\s*/>',
-                            '<w:gridCol />',
+                            "<w:gridCol />",
                             xml_text,
                         )
                         # Удаляем жесткую фиксацию ширин ячеек tcW, если есть
                         xml_text = re.sub(
-                            r'<w:tcW\s+[^/>]*/>',
-                            '',
+                            r"<w:tcW\s+[^/>]*/>",
+                            "",
                             xml_text,
                         )
                     content = xml_text.encode("utf-8")

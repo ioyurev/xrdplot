@@ -1,4 +1,5 @@
 """Доменные модели пакета xrdplot."""
+
 from __future__ import annotations
 
 import functools
@@ -67,7 +68,7 @@ class ValueWithError:
             # Пример: value=33.41, error=0.4, sig=1
             #   val_str="33.4", err_digit=4 → "33.4(4)"
             val_str = f"{r_val:.{sig}f}"
-            err_digit = round(r_err * 10 ** sig)
+            err_digit = round(r_err * 10**sig)
             return f"{val_str}({err_digit})"
         except (ValueError, OverflowError):
             return f"{self.value}"
@@ -109,6 +110,7 @@ def get_crystal_system(spacegroup_str: str) -> str:
     clean_sg = spacegroup_str.strip()
     try:
         from pymatgen.symmetry.groups import SYMM_DATA
+
         enc = SYMM_DATA.get("space_group_encoding", {})
         pg_map = SYMM_DATA.get("point_group_crystal_system_map", {})
         data = enc.get(clean_sg) or enc.get(clean_sg.replace(" ", ""))
@@ -151,8 +153,14 @@ class PhaseParams:
             return self.Volume
 
         # Проверка для mypy (уже гарантирована all() выше, но mypy нужен явный cast или check)
-        if self.a is None or self.b is None or self.c is None or \
-           self.alpha is None or self.beta is None or self.gamma is None:
+        if (
+            self.a is None
+            or self.b is None
+            or self.c is None
+            or self.alpha is None
+            or self.beta is None
+            or self.gamma is None
+        ):
             return self.Volume
 
         # 1. Определяем кристаллическую систему
@@ -184,9 +192,8 @@ class PhaseParams:
                 ar_eff, br_eff = math.radians(90), math.radians(90)
                 gr_eff = math.radians(120)
             elif system == "trigonal":
-                is_rhombohedral = (
-                    math.isclose(self.a.value, self.c.value, rel_tol=1e-4)
-                    and not math.isclose(self.alpha.value, 90.0, abs_tol=1e-2)
+                is_rhombohedral = math.isclose(self.a.value, self.c.value, rel_tol=1e-4) and not math.isclose(
+                    self.alpha.value, 90.0, abs_tol=1e-2
                 )
                 if is_rhombohedral:
                     b_eff, c_eff = ua, ua
@@ -209,14 +216,14 @@ class PhaseParams:
                 else:
                     ar_eff, gr_eff = math.radians(90), math.radians(90)
                     br_eff = ubr
-            else: # triclinic
+            else:  # triclinic
                 b_eff, c_eff = ub, uc
                 ar_eff, br_eff, gr_eff = uar, ubr, ugr
 
             # 3. Общая формула объема
             # V = abc * sqrt(1 - cos^2a - cos^2b - cos^2g + 2*cosa*cosb*cosg)
             ca, cb, cg = um.cos(ar_eff), um.cos(br_eff), um.cos(gr_eff)
-            term = 1 - ca**2 - cb**2 - cg**2 + 2*ca*cb*cg
+            term = 1 - ca**2 - cb**2 - cg**2 + 2 * ca * cb * cg
 
             # Мы используем значение объема из HSP, но погрешность берем из расчета
             u_vol = ua * b_eff * c_eff * um.sqrt(term)
@@ -302,11 +309,7 @@ class Diffractogram:
         from uncertainties import ufloat
 
         # Собираем фазы, у которых есть весовой процент
-        target_phases = [
-            phase
-            for phase in self.phases
-            if phase.params and phase.params.Weight_Percentage is not None
-        ]
+        target_phases = [phase for phase in self.phases if phase.params and phase.params.Weight_Percentage is not None]
         if not target_phases:
             return {}
 
@@ -344,6 +347,3 @@ class Diffractogram:
                 result[phase_id] = ValueWithError(u_pct.nominal_value, err)
 
             return result
-
-
-

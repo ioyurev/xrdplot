@@ -7,6 +7,7 @@
   View   → MainWindow + встроенный FigureCanvas
   Presenter/Controller → будет здесь
 """
+
 from __future__ import annotations
 
 
@@ -19,6 +20,7 @@ def main() -> None:
         return
 
     import sys
+
     app = QApplication(sys.argv)
     win = QMainWindow()
     win.setWindowTitle("xrdplot GUI — coming soon")

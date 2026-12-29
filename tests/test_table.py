@@ -44,13 +44,7 @@ def test_format_cell_parameters():
         Volume=ValueWithError(518.7, 0.5),
     )
     formatted = _format_cell_parameters(p)
-    expected = (
-        "*a* = 9.19(1) Å<br>"
-        "*b* = 16.065(3) Å<br>"
-        "*c* = 3.585(2) Å<br>"
-        "*β* = 101.27(2)°<br>"
-        "*V* = 518.7(5) Å³"
-    )
+    expected = "*a* = 9.19(1) Å<br>*b* = 16.065(3) Å<br>*c* = 3.585(2) Å<br>*β* = 101.27(2)°<br>*V* = 518.7(5) Å³"
     assert formatted == expected
 
 
