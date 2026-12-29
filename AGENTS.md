@@ -16,6 +16,13 @@
 - Веб-приложение (`web/`): `npm --prefix projects/xrdplot/web run test`,
   `npm --prefix projects/xrdplot/web run typecheck` и
   `npm --prefix projects/xrdplot/web run build`
+- После любого изменения парсеров (`xrdplot/hpf_parser.py`, `xrdplot/parser.py`,
+  `web/src/core/hpfParser.ts`, `web/src/core/txtParser.ts`) обязателен прогон
+  разбора всех файлов локального каталога `examples/` (он в `.gitignore`)
+  обоими стеками — Python-пакетом и веб-парсером — со сверкой по каждому файлу
+  числа точек, диапазона 2θ, числа фаз, весовых долей, Rwp и наличия `sigma`;
+  исключение при разборе или расхождение метрик означает, что изменение парсера
+  не готово.
 - Автономная отправка в `origin` (исключение из общего запрета `git push` в
   регламенте Git Control Plane): после успешных проверок приёмки, локального
   коммита в `projects/xrdplot` и сверки авторства разрешён автономный
