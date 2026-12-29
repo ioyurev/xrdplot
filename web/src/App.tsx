@@ -6,7 +6,12 @@ import {
 import { HelpModal } from './components/HelpModal';
 import { NumberField } from './components/NumberField';
 import { XrdFigureSvg } from './components/XrdFigureSvg';
-import { detectUnsymmetrizedP1Warning } from './core/crystallography';
+import {
+  detectUnsymmetrizedP1Warning,
+  findDuplicateFormulas,
+  formulaLabelWithSpaceGroup,
+  phaseDisplayLabel,
+} from './core/crystallography';
 import {
   exportPdfBlob,
   exportPngBlob,
@@ -102,6 +107,7 @@ export const App: React.FC = () => {
   const isRu = settings.locale === 'ru';
   const safeSelectedIdx = Math.min(selectedPanelIdx, Math.max(0, diffractograms.length - 1));
   const selectedDiff = diffractograms[safeSelectedIdx] ?? null;
+  const duplicateFormulas = selectedDiff ? findDuplicateFormulas(selectedDiff.phases) : new Set<string>();
 
   // Восстановление черновика предыдущей сессии.
   useEffect(() => {
@@ -1279,6 +1285,11 @@ export const App: React.FC = () => {
                     </p>
                     {selectedDiff.phases.map((ph, phIdx) => {
                       const p1Warn = detectUnsymmetrizedP1Warning(ph.params, settings.locale);
+                      const labelSource = ph.labelSource ?? 'formula';
+                      const formula = ph.params?.chemicalFormula ?? null;
+                      const duplicateFormula = Boolean(
+                        labelSource === 'formula' && formula && duplicateFormulas.has(formula),
+                      );
                       return (
                         <div key={`${ph.phaseId}-${phIdx}`} className="phase-card">
                           <div className="phase-card-row">
@@ -1289,8 +1300,8 @@ export const App: React.FC = () => {
                                 value={ph.color || '#1f77b4'}
                                 aria-label={
                                   isRu
-                                    ? `Цвет фазы ${ph.prettyName || ph.phaseId}`
-                                    : `Color of phase ${ph.prettyName || ph.phaseId}`
+                                    ? `Цвет фазы ${phaseDisplayLabel(ph)}`
+                                    : `Color of phase ${phaseDisplayLabel(ph)}`
                                 }
                                 onChange={(e) =>
                                   updatePanel(safeSelectedIdx, (d) => ({
@@ -1303,28 +1314,88 @@ export const App: React.FC = () => {
                               />
                             </label>
                             <label className="field">
-                              <span>{isRu ? 'Обозначение' : 'Label'}</span>
-                              <input
-                                type="text"
-                                value={ph.prettyName}
-                                placeholder={ph.phaseId}
+                              <span>{isRu ? 'Источник подписи' : 'Label source'}</span>
+                              <select
+                                value={labelSource}
                                 onChange={(e) =>
                                   updatePanel(safeSelectedIdx, (d) => ({
                                     ...d,
                                     phases: d.phases.map((item, k) =>
-                                      k === phIdx ? { ...item, prettyName: e.target.value } : item,
+                                      k === phIdx
+                                        ? {
+                                            ...item,
+                                            labelSource: e.target.value === 'custom' ? 'custom' : 'formula',
+                                          }
+                                        : item,
                                     ),
                                   }))
                                 }
-                              />
+                              >
+                                <option value="formula">{isRu ? 'Формула' : 'Formula'}</option>
+                                <option value="custom">{isRu ? 'Своё обозначение' : 'Custom label'}</option>
+                              </select>
                             </label>
                           </div>
+                          <label className="field">
+                            <span>{isRu ? 'Своё обозначение' : 'Custom label'}</span>
+                            <input
+                              type="text"
+                              value={ph.prettyName}
+                              placeholder={ph.phaseId}
+                              disabled={labelSource !== 'custom'}
+                              onChange={(e) =>
+                                updatePanel(safeSelectedIdx, (d) => ({
+                                  ...d,
+                                  phases: d.phases.map((item, k) =>
+                                    k === phIdx ? { ...item, prettyName: e.target.value } : item,
+                                  ),
+                                }))
+                              }
+                            />
+                          </label>
                           {ph.params && (
                             <div className="phase-meta">
+                              <span>
+                                {isRu ? 'Формула' : 'Formula'}: {formula ?? '—'}
+                              </span>
                               <span>
                                 {isRu ? 'Пространственная группа' : 'Space group'}:{' '}
                                 {ph.params.SpaceGroup ?? '—'}
                               </span>
+                            </div>
+                          )}
+                          {labelSource === 'formula' && !formula && (
+                            <div className="warn-note">
+                              {isRu
+                                ? 'Формула недоступна — показано прежнее обозначение.'
+                                : 'Formula unavailable — showing the previous label.'}
+                            </div>
+                          )}
+                          {duplicateFormula && (
+                            <div className="warn-note">
+                              {isRu
+                                ? 'Формула совпадает с другой фазой. '
+                                : 'Formula matches another phase. '}
+                              <button
+                                type="button"
+                                className="link-btn"
+                                onClick={() =>
+                                  updatePanel(safeSelectedIdx, (d) => ({
+                                    ...d,
+                                    phases: d.phases.map((item, k) =>
+                                      k === phIdx
+                                        ? {
+                                            ...item,
+                                            labelSource: 'custom',
+                                            prettyName: formulaLabelWithSpaceGroup(item),
+                                          }
+                                        : item,
+                                    ),
+                                  }))
+                                }
+                              >
+                                {isRu ? 'Добавить пространственную группу' : 'Add space group'}
+                              </button>
                             </div>
                           )}
                           {p1Warn && <div className="warn-note">{p1Warn}</div>}

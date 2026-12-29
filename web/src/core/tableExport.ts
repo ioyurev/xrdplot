@@ -14,6 +14,7 @@ import {
   calculateMolePercentages,
   formatCellParametersLines,
   formatSpaceGroupLatex,
+  phaseDisplayLabel,
 } from './crystallography';
 import { buildGlobalPhaseOrder, sortPhasesForPanel } from './layout';
 import { parseRichTextRuns } from './mathText';
@@ -110,7 +111,7 @@ export function buildTableRows(
       const moleCell = moleVal ? formatValueCompact(moleVal) : '';
       rows.push({
         figCell: idx === 0 ? figNo : '',
-        phaseCell: phase.prettyName || phase.phaseId,
+        phaseCell: phaseDisplayLabel(phase),
         weightCell,
         moleCell,
         spaceGroupCell: formatSpaceGroupLatex(p?.SpaceGroup),
@@ -171,7 +172,7 @@ export function buildMarkdownReport(
         : new Map();
       lines.push(isRu ? '**Фазы**' : '**Phases**', '');
       for (const ph of sorted) {
-        const plain = (ph.prettyName || ph.phaseId).replace(/[$_^\\{}]/g, '');
+        const label = phaseDisplayLabel(ph);
         const p = ph.params;
         const parts: string[] = [];
         if (p?.Weight_Percentage && settings.showWeight) {
@@ -185,7 +186,7 @@ export function buildMarkdownReport(
           }
         }
         const suffix = parts.length > 0 ? ` — ${parts.join(', ')}` : '';
-        lines.push(`### ${plain}${suffix}`);
+        lines.push(`### ${label}${suffix}`);
         if (p) {
           if (p.RBragg) lines.push(`- RB = ${formatSigFigs(p.RBragg, 2)}%`);
           if (p.SpaceGroup) lines.push(`- SpaceGroup = ${p.SpaceGroup}`);

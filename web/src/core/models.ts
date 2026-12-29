@@ -39,6 +39,8 @@ export interface PhaseParams {
   Weight_Percentage: ValueWithError | null;
   FormulaMass: ValueWithError | null;
   SpaceGroup: string | null;
+  /** Эмпирическая химическая формула, извлечённая из исходного файла. */
+  chemicalFormula?: string | null;
   /** Атомный состав элементарной ячейки (для определения Z). */
   cellFormulaCounts?: Record<string, number>;
   /** Автоматически определённое число формульных единиц Z в ячейке. */
@@ -47,12 +49,15 @@ export interface PhaseParams {
   customZ?: number | null;
 }
 
+export type LabelSource = 'formula' | 'custom';
+
 export interface Phase {
   phaseId: string;
   angles: number[];
   prettyName: string;
   color: string;
   params: PhaseParams | null;
+  labelSource: LabelSource;
 }
 
 export interface InsetSettings {
@@ -100,6 +105,16 @@ export interface Diffractogram {
   xlimOverride: [number, number] | null;
   gridSpan: PanelGridSpan;
   diagnostics?: ParseDiagnosticEntry[];
+}
+
+export function normalizePhaseLabels(diff: Diffractogram): Diffractogram {
+  return {
+    ...diff,
+    phases: diff.phases.map((phase) => ({
+      ...phase,
+      labelSource: phase.labelSource === 'custom' ? 'custom' : 'formula',
+    })),
+  };
 }
 
 export interface JournalWidthPreset {

@@ -1,6 +1,7 @@
 import {
   calculateMolePercentages,
   formatSpaceGroupLatex,
+  phaseDisplayLabel,
 } from './crystallography';
 import {
   Diffractogram,
@@ -467,7 +468,7 @@ export function buildLegendEntries(
   const unitMol = settings.locale === 'ru' ? 'мол.%' : 'mol.%';
 
   for (const phase of sortedPhases) {
-    let label = phase.prettyName || phase.phaseId;
+    let label = phaseDisplayLabel(phase);
     const p = phase.params;
     const parts: string[] = [];
     if (settings.showWeight && p?.Weight_Percentage) {

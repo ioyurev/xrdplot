@@ -2,6 +2,7 @@ import { unzlibSync } from 'fflate';
 import {
   atomicWeightF32,
   computeVolumeWithError,
+  empiricalFormula,
   inferFormulaUnitsZ,
   spaceGroupFromHspCode,
   triclinicVolume,
@@ -203,6 +204,7 @@ interface ParsedPhaseBlock {
   zmv: number;
   uid: number;
   phaseTitle: string;
+  rawFormula: string;
   nextOffset: number;
 }
 
@@ -227,7 +229,8 @@ function parsePhaseBlock(raw: Uint8Array, view: DataView, start: number): Parsed
   let pt: number;
   [title, pt] = readLStr(raw, view, rEnd + 49);
   [, pt] = readLStr(raw, view, pt + 28);
-  [, pt] = readLStr(raw, view, pt + 8);
+  let rawFormula: string;
+  [rawFormula, pt] = readLStr(raw, view, pt + 8);
   [, pt] = readLStr(raw, view, pt);
   for (let b = 0; b < 5; b += 1) {
     [, pt] = readLStr(raw, view, pt);
@@ -258,6 +261,7 @@ function parsePhaseBlock(raw: Uint8Array, view: DataView, start: number): Parsed
     Weight_Percentage: { value: 100, error: null },
     FormulaMass: formulaUnitMass > 0 ? { value: formulaUnitMass, error: null } : null,
     SpaceGroup: spaceGroupFromHspCode(sgCode),
+    chemicalFormula: empiricalFormula(rawFormula),
     cellFormulaCounts: counts,
     inferredZ: zUnits,
     customZ: null,
@@ -273,6 +277,7 @@ function parsePhaseBlock(raw: Uint8Array, view: DataView, start: number): Parsed
     zmv: cellMass * volVal,
     uid,
     phaseTitle: sfTitle || title,
+    rawFormula,
     nextOffset: pt + 89,
   };
 }
@@ -445,8 +450,17 @@ export function parseHpfBuffer(
 
       blocks.forEach((blk, idx) => {
         const phaseId = blk.phaseTitle || `Phase_${idx}`;
-        const prettyName = options?.prettyNames?.[phaseId] ?? phaseId;
+        const prettyOverride = options?.prettyNames?.[phaseId];
+        const prettyName = prettyOverride ?? phaseId;
+        const labelSource = prettyOverride !== undefined ? 'custom' : 'formula';
         const angles = peaks.filter((pk) => pk.phaseId === blk.uid).map((pk) => pk.position);
+        if (blk.params.chemicalFormula === null || blk.params.chemicalFormula === undefined) {
+          diagnostics.push({
+            level: 'warn',
+            code: 'HPF_NO_FORMULA',
+            message: `Phase "${phaseId}" has no usable chemical formula${blk.rawFormula ? ` (raw="${blk.rawFormula}")` : ''}; using fallback label`,
+          });
+        }
         if (angles.length === 0 && peakCount > 0) {
           diagnostics.push({
             level: 'warn',
@@ -476,6 +490,7 @@ export function parseHpfBuffer(
             ...blk.params,
             Weight_Percentage: weights[idx],
           },
+          labelSource,
         });
       });
     }

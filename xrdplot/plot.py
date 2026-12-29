@@ -312,7 +312,7 @@ class Plot:
         handles: list[Line2D] = []
         single_phase = len(self.diffractogram.phases) == 1
         for phase in self.diffractogram.phases:
-            label = phase.pretty_name or phase.phase_id
+            label = phase.display_label()
             if self.show_weight and phase.params and phase.params.Weight_Percentage is not None:
                 w_str = "100" if single_phase else phase.params.Weight_Percentage.to_compact()
                 label = rf"{label} $-$ {w_str}%"

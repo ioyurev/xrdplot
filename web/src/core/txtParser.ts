@@ -1,5 +1,6 @@
 import {
   computeVolumeWithError,
+  empiricalFormula,
   inferFormulaUnitsZ,
   parseCellFormulaCounts,
 } from './crystallography';
@@ -137,8 +138,10 @@ export function parseHspTxtBuffer(
       });
       const name = row.Title ?? '';
       if (!name) continue;
+      const rawFormula = row.Formula || row['Chemical Formula'] || '';
+      const chemicalFormula = empiricalFormula(rawFormula);
 
-      const counts = parseCellFormulaCounts(row.Formula ?? '');
+      const counts = parseCellFormulaCounts(rawFormula);
       const zUnits = inferFormulaUnitsZ(counts);
       let formulaMass = parseValueWithError(row.FormulaMass ?? '');
       if (formulaMass && zUnits > 1) {
@@ -161,6 +164,7 @@ export function parseHspTxtBuffer(
         Weight_Percentage: parseValueWithError(row.Weight_Percentage ?? ''),
         FormulaMass: formulaMass,
         SpaceGroup: sg,
+        chemicalFormula,
         cellFormulaCounts: Object.keys(counts).length > 0 ? counts : undefined,
         inferredZ: zUnits,
         customZ: null,
@@ -243,28 +247,41 @@ export function parseHspTxtBuffer(
   }
 
   const phases: Phase[] = [];
+  const diagnostics: ParseDiagnosticEntry[] = [];
   for (const [phaseId, angles] of peaksByPhase.entries()) {
+    const prettyOverride = options?.prettyNames?.[phaseId];
     phases.push({
       phaseId,
       angles,
-      prettyName: options?.prettyNames?.[phaseId] ?? phaseId,
+      prettyName: prettyOverride ?? phaseId,
       color: '',
       params: phaseParamsMap.get(phaseId) ?? null,
+      labelSource: prettyOverride !== undefined ? 'custom' : 'formula',
     });
   }
   for (const [phaseId, params] of phaseParamsMap.entries()) {
     if (!peaksByPhase.has(phaseId)) {
+      const prettyOverride = options?.prettyNames?.[phaseId];
       phases.push({
         phaseId,
         angles: [],
-        prettyName: options?.prettyNames?.[phaseId] ?? phaseId,
+        prettyName: prettyOverride ?? phaseId,
         color: '',
         params,
+        labelSource: prettyOverride !== undefined ? 'custom' : 'formula',
+      });
+    }
+  }
+  for (const phase of phases) {
+    if (!phase.params?.chemicalFormula) {
+      diagnostics.push({
+        level: 'warn',
+        code: 'TXT_NO_FORMULA',
+        message: `Phase "${phase.phaseId}" has no usable chemical formula; using fallback label`,
       });
     }
   }
 
-  const diagnostics: ParseDiagnosticEntry[] = [];
   if (sawEsdColumn && !hasValidEsdColumn) {
     diagnostics.push({
       level: 'warn',

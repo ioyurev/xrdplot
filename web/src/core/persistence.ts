@@ -1,4 +1,4 @@
-import { Diffractogram, PlotSettings, UiLocale, createDefaultPlotSettings } from './models';
+import { Diffractogram, PlotSettings, UiLocale, createDefaultPlotSettings, normalizePhaseLabels } from './models';
 
 export interface DraftState {
   version: 1;
@@ -36,7 +36,7 @@ export function parseDraft(raw: string | null): DraftState | null {
     const storedSettings = parsed.settings as Partial<PlotSettings>;
     const settings: PlotSettings = { ...defaults, ...storedSettings, locale };
     const diffractograms = Array.isArray(parsed.diffractograms)
-      ? parsed.diffractograms.filter(isDiffractogramLike)
+      ? parsed.diffractograms.filter(isDiffractogramLike).map(normalizePhaseLabels)
       : [];
     const panelLabelsManual = parsed.panelLabelsManual === true;
     return { version: 1, settings, diffractograms, panelLabelsManual };

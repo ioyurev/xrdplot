@@ -52,6 +52,35 @@ describe('persistence draft', () => {
     expect(loaded?.panelLabelsManual).toBe(true);
   });
 
+  it('migrates old drafts without labelSource to formula labels preserving custom text', () => {
+    const parsed = parseDraft(
+      JSON.stringify({
+        version: 1,
+        settings: { locale: 'ru' },
+        diffractograms: [
+          {
+            id: 'old',
+            sourceFileName: 'old.hpf',
+            title: 'Old',
+            x: [1],
+            phases: [
+              {
+                phaseId: 'Phase_1',
+                angles: [],
+                prettyName: 'Моё имя',
+                color: '#000',
+                params: { chemicalFormula: 'Nd2Se3' },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(parsed?.diffractograms[0].phases[0].labelSource).toBe('formula');
+    expect(parsed?.diffractograms[0].phases[0].prettyName).toBe('Моё имя');
+    expect(parsed?.diffractograms[0].phases[0].params?.chemicalFormula).toBe('Nd2Se3');
+  });
+
   it('returns null for corrupted payloads and unknown versions', () => {
     expect(parseDraft('{not json')).toBeNull();
     expect(parseDraft(JSON.stringify({ version: 2, settings: {} }))).toBeNull();

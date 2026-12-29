@@ -6,15 +6,16 @@ from __future__ import annotations
 
 import io
 import logging
-import re
 from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
+from xrdplot.formula import empirical_formula, parse_formula
 from xrdplot.hpf_parser import infer_formula_units_z
 from xrdplot.models import (
     Diffractogram,
+    LabelSource,
     Phase,
     PhaseParams,
     RefinementStats,
@@ -31,14 +32,7 @@ def _to_float(s: str) -> float:
 
 def _parse_cell_formula_counts(formula_str: str) -> dict[str, float]:
     """Извлекает словарь {элемент: число_атомов_в_ячейке} из строки Formula экспорта HSP."""
-    counts: dict[str, float] = {}
-    if not formula_str or formula_str.strip() in ("", "N/A"):
-        return counts
-    for match in re.finditer(r"([A-Z][a-z]?)\s*([0-9]+(?:[.,][0-9]+)?)", formula_str):
-        el = match.group(1)
-        val = _to_float(match.group(2))
-        counts[el] = counts.get(el, 0.0) + val
-    return counts
+    return {term.element: term.count for term in parse_formula(formula_str)}
 
 
 def _parse_section(lines: list[str], name: str) -> list[str]:
@@ -148,6 +142,10 @@ def parse_hsp_export(
             name = row.get("Title", "").strip()
             if not name:
                 continue
+            raw_formula = row.get("Formula") or row.get("Chemical Formula", "")
+            chemical_formula = empirical_formula(raw_formula)
+            if chemical_formula is None:
+                logger.warning("Phase %s: chemical formula unavailable; using fallback label", name)
             kv: dict[str, ValueWithError] = {}
             for key in (
                 "RBragg",
@@ -167,7 +165,7 @@ def parse_hsp_export(
 
             formula_mass = kv.get("FormulaMass")
             if formula_mass is not None:
-                z_units = infer_formula_units_z(_parse_cell_formula_counts(row.get("Formula", "")))
+                z_units = infer_formula_units_z(_parse_cell_formula_counts(raw_formula))
                 if z_units > 1:
                     fm_err = formula_mass.error / z_units if formula_mass.error is not None else None
                     formula_mass = ValueWithError(formula_mass.value / z_units, fm_err)
@@ -184,6 +182,7 @@ def parse_hsp_export(
                 Weight_Percentage=kv.get("Weight_Percentage"),
                 FormulaMass=formula_mass,
                 SpaceGroup=row.get("SpaceGroup", "").strip() or None,
+                chemical_formula=chemical_formula,
             )
 
             # Пересчитываем объем по методике IUCr, если есть все параметры
@@ -295,7 +294,9 @@ def parse_hsp_export(
     phases: list[Phase] = []
     for phase_id in sorted_phases:
         angles = peaks_by_phase[phase_id]
-        pretty_name = (pretty_names or {}).get(phase_id, phase_id)
+        pretty_override = (pretty_names or {}).get(phase_id)
+        pretty_name = pretty_override if pretty_override is not None else phase_id
+        label_source = LabelSource.CUSTOM if pretty_override is not None else LabelSource.FORMULA
         p_params = phase_params.get(phase_id)
 
         phases.append(
@@ -305,6 +306,7 @@ def parse_hsp_export(
                 pretty_name=pretty_name,
                 color=None,
                 params=p_params,
+                label_source=label_source,
             )
         )
 

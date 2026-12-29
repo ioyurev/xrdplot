@@ -134,5 +134,35 @@ def test_formula_mass_is_normalized_by_formula_units_z(tmp_path):
     diff = parse_hsp_export(_write(tmp_path, text))
     (phase,) = diff.phases
     assert phase.params is not None
+    assert phase.params.chemical_formula == "SmS"
+    assert phase.display_label() == "SmS"
     assert phase.params.FormulaMass is not None
     assert phase.params.FormulaMass.value == pytest.approx(184.0)
+
+
+def test_explicit_pretty_names_switches_phase_to_custom_label(tmp_path):
+    text = EXPORT.replace(
+        "Title\tRBragg\ta",
+        "Title\tFormula\tRBragg\ta",
+    ).replace(
+        "SmS\t1.20 +- 0.10\t5.970",
+        "SmS\tSm4.00 S4.00\t1.20 +- 0.10\t5.970",
+    )
+    diff = parse_hsp_export(_write(tmp_path, text), pretty_names={"SmS": "Samarium sulfide"})
+    (phase,) = diff.phases
+    assert phase.display_label() == "Samarium sulfide"
+
+
+def test_txt_formula_is_used_for_default_label(tmp_path):
+    text = EXPORT.replace(
+        "Title\tRBragg\ta",
+        "Title\tChemical Formula\tRBragg\ta",
+    ).replace(
+        "SmS\t1.20 +- 0.10\t5.970",
+        "SmS\tSm4.00 S4.00\t1.20 +- 0.10\t5.970",
+    )
+    diff = parse_hsp_export(_write(tmp_path, text))
+    (phase,) = diff.phases
+    assert phase.params is not None
+    assert phase.params.chemical_formula == "SmS"
+    assert phase.display_label() == "SmS"

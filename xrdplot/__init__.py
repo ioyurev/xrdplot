@@ -5,6 +5,7 @@ from xrdplot.hpf_parser import HpfFormatError, parse_hpf
 from xrdplot.models import (
     Diffractogram,
     InsetSettings,
+    LabelSource,
     Phase,
     PhaseParams,
     RefinementStats,
@@ -19,6 +20,7 @@ __all__ = [
     "Diffractogram",
     "HpfFormatError",
     "InsetSettings",
+    "LabelSource",
     "LayoutParams",
     "Phase",
     "PhaseParams",

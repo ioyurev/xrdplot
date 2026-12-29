@@ -24,6 +24,7 @@ function sampleDiff(): Diffractogram {
         phaseId: 'La2O3',
         angles: [26.1, 30.0],
         prettyName: 'La$_2$O$_3$',
+        labelSource: 'formula',
         color: '#1f77b4',
         params: {
           RBragg: { value: 2.4, error: null },
@@ -37,6 +38,7 @@ function sampleDiff(): Diffractogram {
           Weight_Percentage: { value: 100, error: null },
           FormulaMass: { value: 325.81, error: null },
           SpaceGroup: 'P -3 m 1',
+          chemicalFormula: 'La2O3',
           inferredZ: 1,
         },
       },
@@ -101,10 +103,17 @@ describe('table and figure exports', () => {
     expect(py).toContain('xrdplot.parse_hpf(');
     expect(py).toContain('xrdplot.InsetSettings(');
     expect(py).toContain('xrdplot.build_figure(');
+    expect(py).not.toContain('pretty_names');
+
+    const custom = sampleDiff();
+    custom.phases[0].labelSource = 'custom';
+    custom.phases[0].prettyName = 'My phase';
+    expect(generatePythonScript([custom], settings)).toContain('"La2O3": "My phase"');
 
     const json = serializeProjectJson([diff], settings);
     const restored = parseProjectJson(json);
     expect(restored.diffractograms[0].title).toBe('Sample A');
+    expect(restored.diffractograms[0].phases[0].labelSource).toBe('formula');
     expect(restored.settings.locale).toBe('en');
   });
 });

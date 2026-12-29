@@ -232,20 +232,127 @@ export function inferFormulaUnitsZ(counts: Record<string, number>): number {
 
 export function parseCellFormulaCounts(formulaStr: string): Record<string, number> {
   const counts: Record<string, number> = {};
-  if (!formulaStr || formulaStr.trim() === '' || formulaStr.trim() === 'N/A') {
-    return counts;
-  }
-  const regex = /([A-Z][a-z]?)\s*([0-9]+(?:[.,][0-9]+)?)/g;
-  let match: RegExpExecArray | null = regex.exec(formulaStr);
-  while (match !== null) {
-    const el = match[1];
-    const val = Number.parseFloat(match[2].replace(',', '.'));
-    if (Number.isFinite(val)) {
-      counts[el] = (counts[el] ?? 0) + val;
-    }
-    match = regex.exec(formulaStr);
+  for (const term of parseFormulaTerms(formulaStr)) {
+    counts[term.element] = term.count;
   }
   return counts;
+}
+
+export interface FormulaTerm {
+  element: string;
+  count: number;
+}
+
+const MAX_EMPIRICAL_MULTIPLIER = 8;
+const RATIO_TOLERANCE = 0.02;
+const DECIMAL_PLACES = 2;
+const FORMULA_PREFIX_RE = /^\s*(?:chemical\s+formula|formula)\s*:?\s*/i;
+const ELEMENT_TERM_RE = /([A-Z][a-z]?)\s*([0-9]+(?:[.,][0-9]+)?)?/g;
+
+export function parseFormulaTerms(raw: string | null | undefined): FormulaTerm[] {
+  if (!raw) return [];
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.toUpperCase() === 'N/A') return [];
+  const text = trimmed.replace(FORMULA_PREFIX_RE, '');
+  const merged = new Map<string, number>();
+  const order: string[] = [];
+  const regex = new RegExp(ELEMENT_TERM_RE.source, 'g');
+  let match: RegExpExecArray | null = regex.exec(text);
+  while (match !== null) {
+    const element = match[1];
+    const coefficient = match[2] ? Number.parseFloat(match[2].replace(',', '.')) : 1;
+    if (Number.isFinite(coefficient) && coefficient > 0) {
+      if (!merged.has(element)) {
+        order.push(element);
+        merged.set(element, 0);
+      }
+      merged.set(element, (merged.get(element) ?? 0) + coefficient);
+    }
+    match = regex.exec(text);
+  }
+  return order.map((element) => ({ element, count: merged.get(element) ?? 0 }));
+}
+
+function formatFormulaCoefficient(value: number): string {
+  const rounded = Math.round(value * 10 ** DECIMAL_PLACES) / 10 ** DECIMAL_PLACES;
+  if (Math.abs(rounded - 1) < 1e-9) return '';
+  if (Math.abs(rounded - Math.round(rounded)) < 1e-9) {
+    return String(Math.round(rounded));
+  }
+  return rounded.toFixed(DECIMAL_PLACES).replace(/0+$/, '').replace(/\.$/, '');
+}
+
+function reducedFormulaTerms(terms: FormulaTerm[]): FormulaTerm[] {
+  const minCount = Math.min(...terms.map((term) => term.count));
+  const ratios = terms.map((term) => term.count / minCount);
+  for (let multiplier = 1; multiplier <= MAX_EMPIRICAL_MULTIPLIER; multiplier += 1) {
+    const scaled = ratios.map((ratio) => ratio * multiplier);
+    const rounded = scaled.map((value) => Math.round(value));
+    if (
+      scaled.every(
+        (value, index) =>
+          rounded[index] >= 1 && Math.abs(value - rounded[index]) <= RATIO_TOLERANCE,
+      )
+    ) {
+      return terms.map((term, index) => ({ element: term.element, count: rounded[index] }));
+    }
+  }
+  return terms.map((term) => ({
+    element: term.element,
+    count: Math.round(term.count * 10 ** DECIMAL_PLACES) / 10 ** DECIMAL_PLACES,
+  }));
+}
+
+export function empiricalFormula(raw: string | null | undefined): string | null {
+  const terms = parseFormulaTerms(raw);
+  if (terms.length === 0) return null;
+  const result = reducedFormulaTerms(terms)
+    .map((term) => `${term.element}${formatFormulaCoefficient(term.count)}`)
+    .join('');
+  return result || null;
+}
+
+export function formulaToMath(plain: string): string {
+  const terms = parseFormulaTerms(plain);
+  if (terms.length === 0) return plain;
+  return terms
+    .map((term) => {
+      const coefficient = formatFormulaCoefficient(term.count);
+      if (!coefficient) return term.element;
+      if (coefficient.length === 1) return `${term.element}$_${coefficient}$`;
+      return `${term.element}$_{${coefficient}}$`;
+    })
+    .join('');
+}
+
+export function phaseDisplayLabel(phase: Phase): string {
+  if (phase.labelSource === 'custom') {
+    return phase.prettyName || phase.phaseId;
+  }
+  const formula = phase.params?.chemicalFormula;
+  if (formula) {
+    return formulaToMath(formula);
+  }
+  return phase.prettyName || phase.phaseId;
+}
+
+export function findDuplicateFormulas(phases: Phase[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const phase of phases) {
+    const formula = phase.params?.chemicalFormula;
+    if (formula) {
+      counts.set(formula, (counts.get(formula) ?? 0) + 1);
+    }
+  }
+  return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([formula]) => formula));
+}
+
+export function formulaLabelWithSpaceGroup(phase: Phase): string {
+  const formula = phase.params?.chemicalFormula;
+  if (!formula) return phaseDisplayLabel(phase);
+  const sg = phase.params?.SpaceGroup;
+  const suffix = sg && sg !== 'N/A' ? ` (${formatSpaceGroupLatex(sg)})` : '';
+  return `${formulaToMath(formula)}${suffix}`;
 }
 
 export function effectiveFormulaMass(params: PhaseParams | null): ValueWithError | null {

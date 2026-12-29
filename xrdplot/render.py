@@ -201,8 +201,7 @@ def _info_markdown(
         lines.append("**Фазы**")
         lines.append("")
         for phase in diff.phases:
-            raw_label = phase.pretty_name or phase.phase_id
-            plain = raw_label.replace("$", "").replace("_", "").replace("^", "").replace("{", "").replace("}", "")
+            label = phase.display_label()
             p = phase.params
             parts: list[str] = []
             if p and p.Weight_Percentage and show_weight:
@@ -218,7 +217,7 @@ def _info_markdown(
                 parts.append(f"{mole_val.to_compact()} mol.%")
 
             suffix = f" — {', '.join(parts)}" if parts else ""
-            lines.append(f"### {plain}{suffix}")
+            lines.append(f"### {label}{suffix}")
             if p:
                 lines.extend(
                     f"- {item}"

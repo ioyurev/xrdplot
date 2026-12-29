@@ -6,7 +6,10 @@ import functools
 import logging
 import math
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import TYPE_CHECKING
+
+from xrdplot.formula import formula_to_math
 
 if TYPE_CHECKING:
     import numpy as np
@@ -141,6 +144,7 @@ class PhaseParams:
     # Молярная масса одной формульной единицы (M_cell / Z), приведённая парсерами.
     FormulaMass: ValueWithError | None = None
     SpaceGroup: str | None = None
+    chemical_formula: str | None = None
 
     def get_volume_with_error(self) -> ValueWithError | None:
         """Рассчитывает погрешность объёма через pymatgen и uncertainties (методика IUCr)."""
@@ -235,6 +239,13 @@ class PhaseParams:
             return ValueWithError(self.Volume.value if self.Volume else u_vol.nominal_value, err)
 
 
+class LabelSource(StrEnum):
+    """Источник отображаемой подписи фазы."""
+
+    FORMULA = "formula"
+    CUSTOM = "custom"
+
+
 @dataclass
 class Phase:
     phase_id: str
@@ -242,6 +253,15 @@ class Phase:
     pretty_name: str | None = None
     color: tuple | str | None = None
     params: PhaseParams | None = None
+    label_source: LabelSource = LabelSource.FORMULA
+
+    def display_label(self) -> str:
+        """Возвращает подпись фазы по выбранному источнику с fallback на прежнее имя."""
+        if self.label_source is LabelSource.CUSTOM:
+            return self.pretty_name or self.phase_id
+        if self.params is not None and self.params.chemical_formula:
+            return formula_to_math(self.params.chemical_formula)
+        return self.pretty_name or self.phase_id
 
 
 @dataclass(frozen=True)

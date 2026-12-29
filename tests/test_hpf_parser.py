@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from xrdplot.hpf_parser import HpfFormatError, infer_formula_units_z, parse_hpf
+from xrdplot.models import LabelSource
 
 
 def _pack_lstr(text: str) -> bytes:
@@ -220,12 +221,28 @@ def test_parse_hpf_full_refinement(tmp_path: Path) -> None:
 
     (phase,) = diff.phases
     assert phase.phase_id == "SiO2"
+    assert phase.display_label() == "SiO$_2$"
+    assert phase.label_source is LabelSource.FORMULA
     assert phase.angles.tolist() == pytest.approx([26.64, 50.14])
     assert phase.params is not None
+    assert phase.params.chemical_formula == "SiO2"
     assert phase.params.SpaceGroup == "P3_221"
     # Молярная масса приведена к 1 формульной единице SiO2 (~60.08 г/моль), а не Si3O6 (~180.25)
     assert phase.params.FormulaMass is not None
     assert phase.params.FormulaMass.value == pytest.approx(60.084, rel=1e-2)
+
+
+def test_parse_hpf_explicit_pretty_names_switch_to_custom_label(tmp_path: Path) -> None:
+    hpf_file = tmp_path / "sample.hpf"
+    hpf_file.write_bytes(_build_synthetic_hpf(with_refinement=True))
+
+    diff = parse_hpf(hpf_file, pretty_names={"SiO2": "Quartz"})
+    (phase,) = diff.phases
+
+    assert phase.label_source is LabelSource.CUSTOM
+    assert phase.display_label() == "Quartz"
+    assert phase.params is not None
+    assert phase.params.chemical_formula == "SiO2"
 
 
 def test_parse_hpf_raw_scan_without_refinement(tmp_path: Path) -> None:

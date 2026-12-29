@@ -21,8 +21,10 @@ import numpy as np
 from pymatgen.core.periodic_table import Element
 from pymatgen.symmetry.groups import SpaceGroup
 
+from xrdplot.formula import empirical_formula
 from xrdplot.models import (
     Diffractogram,
+    LabelSource,
     Phase,
     PhaseParams,
     RefinementStats,
@@ -268,7 +270,8 @@ def _parse_phase(
     (rbragg_val,) = struct.unpack_from("<d", raw, roughness.end + 41)
     pt = _lstr(raw, roughness.end + 49).end
     pt = _lstr(raw, pt + 28).end
-    pt = _lstr(raw, pt + 8).end
+    formula_lstr = _lstr(raw, pt + 8)
+    pt = formula_lstr.end
     pt = _lstr(raw, pt).end
     for _ in range(5):
         pt = _lstr(raw, pt).end
@@ -293,6 +296,7 @@ def _parse_phase(
         Weight_Percentage=ValueWithError(100.0),
         FormulaMass=ValueWithError(formula_unit_mass) if formula_unit_mass > 0.0 else None,
         SpaceGroup=_space_group_symbol(sg_code),
+        chemical_formula=empirical_formula(formula_lstr.text),
     )
     refined_vol = params.get_volume_with_error()
     if refined_vol is not None:
@@ -456,7 +460,11 @@ def parse_hpf(
                 zip(parsed_params, weights, uids, titles, strict=True)
             ):
                 phase_id = p_title or f"Phase_{idx_p}"
-                pretty = (pretty_names or {}).get(phase_id, phase_id)
+                pretty_override = (pretty_names or {}).get(phase_id)
+                pretty = pretty_override if pretty_override is not None else phase_id
+                label_source = LabelSource.CUSTOM if pretty_override is not None else LabelSource.FORMULA
+                if p_params.chemical_formula is None:
+                    logger.warning("Phase %s: chemical formula unavailable; using fallback label", phase_id)
                 angles = np.array(
                     [pk.position for pk in peaks if pk.phase_id == uid],
                     dtype=float,
@@ -468,6 +476,7 @@ def parse_hpf(
                         pretty_name=pretty,
                         color=None,
                         params=replace(p_params, Weight_Percentage=weight),
+                        label_source=label_source,
                     )
                 )
     except (HpfFormatError, struct.error) as exc:

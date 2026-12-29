@@ -213,7 +213,7 @@ def generate_parameter_table(
         single_phase = len(diff.phases) == 1
 
         for idx, phase in enumerate(diff.phases):
-            phase_name = phase.pretty_name or phase.phase_id
+            phase_name = phase.display_label()
             p = phase.params
             weight_str = (
                 "100" if single_phase else (p.Weight_Percentage.to_compact() if (p and p.Weight_Percentage) else "")

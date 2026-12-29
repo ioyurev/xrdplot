@@ -1,5 +1,5 @@
 import type {} from 'svg2pdf.js';
-import { Diffractogram, PlotSettings } from './models';
+import { Diffractogram, PlotSettings, normalizePhaseLabels } from './models';
 
 export interface ProjectSnapshotV1 {
   version: 1;
@@ -154,7 +154,7 @@ export function generatePythonScript(
   diffractograms.forEach((diff, idx) => {
     const varName = `diff_${idx + 1}`;
     const prettyEntries = diff.phases
-      .filter((ph) => ph.prettyName && ph.prettyName !== ph.phaseId)
+      .filter((ph) => ph.labelSource === 'custom' && ph.prettyName)
       .map((ph) => `        ${pyStr(ph.phaseId)}: ${pyStr(ph.prettyName)},`);
     const isHpf =
       diff.sourceFileName.toLowerCase().endsWith('.hpf') ||
@@ -256,7 +256,10 @@ export function parseProjectJson(raw: string): ProjectSnapshotV1 {
   ) {
     throw new Error('Invalid xrdplot project JSON snapshot');
   }
-  return parsed as ProjectSnapshotV1;
+  return {
+    ...parsed,
+    diffractograms: (parsed.diffractograms as Diffractogram[]).map(normalizePhaseLabels),
+  } as ProjectSnapshotV1;
 }
 
 export function triggerDownload(blobOrText: Blob | string, fileName: string, mime = 'text/plain;charset=utf-8'): void {

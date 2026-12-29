@@ -3,9 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   SPACE_GROUP_SYMBOLS_230,
   calculateMolePercentages,
+  empiricalFormula,
   formatCellParametersLines,
   formatSpaceGroupLatex,
+  formulaLabelWithSpaceGroup,
+  formulaToMath,
+  findDuplicateFormulas,
   inferFormulaUnitsZ,
+  phaseDisplayLabel,
 } from './crystallography';
 import { HpfFormatError, parseHpfBuffer } from './hpfParser';
 import { Phase, formatValueCompact } from './models';
@@ -249,6 +254,7 @@ describe('crystallography & models', () => {
         angles: [],
         prettyName: 'A',
         color: '#000',
+        labelSource: 'formula',
         params: {
           RBragg: null,
           a: null,
@@ -269,6 +275,7 @@ describe('crystallography & models', () => {
         angles: [],
         prettyName: 'B',
         color: '#111',
+        labelSource: 'formula',
         params: {
           RBragg: null,
           a: null,
@@ -290,8 +297,7 @@ describe('crystallography & models', () => {
     expect(moles.get('B')?.value).toBeCloseTo(50, 6);
   });
 
-  it('renders triclinic P1 with all 6 parameters', () => {
-    const lines = formatCellParametersLines({
+  it('renders triclinic P1 with all 6 parameters', () => {    const lines = formatCellParametersLines({
       RBragg: null,
       a: { value: 4.11, error: 0.01 },
       b: { value: 4.12, error: 0.01 },
@@ -309,6 +315,24 @@ describe('crystallography & models', () => {
 });
 
 describe('HPF and TXT parsers', () => {
+  it('parses original chemical formula strings and formats subscripts', () => {
+    expect(empiricalFormula('Nd2.667 Se4')).toBe('Nd2Se3');
+    expect(empiricalFormula('La80 Se112 O8')).toBe('La10Se14O');
+    expect(empiricalFormula('Fe0.95 O1')).toBe('Fe0.95O');
+    expect(formulaToMath('Nd2Se3')).toBe('Nd$_2$Se$_3$');
+    expect(formulaToMath('Fe0.95O')).toBe('Fe$_{0.95}$O');
+  });
+
+  it('detects duplicate formulas and suggests formula with space group', () => {
+    const base = { a: null, b: null, c: null, alpha: null, beta: null, gamma: null, Volume: null, Weight_Percentage: null, FormulaMass: null };
+    const phases: Phase[] = [
+      { phaseId: 'A', angles: [], prettyName: 'A', color: '#000', labelSource: 'formula', params: { ...base, RBragg: null, SpaceGroup: 'P 21/c', chemicalFormula: 'Nd2Se3' } },
+      { phaseId: 'B', angles: [], prettyName: 'B', color: '#111', labelSource: 'formula', params: { ...base, RBragg: null, SpaceGroup: 'Pnma', chemicalFormula: 'Nd2Se3' } },
+    ];
+    expect(findDuplicateFormulas(phases).has('Nd2Se3')).toBe(true);
+    expect(formulaLabelWithSpaceGroup(phases[0])).toBe('Nd$_2$Se$_3$ ($P2_{1}/c$)');
+  });
+
   it('parses synthetic HPF with full refinement', () => {
     const buf = buildSyntheticHpf(true);
     const diff = parseDiffractogramBuffer(buf, 'sample.hpf');
@@ -316,6 +340,9 @@ describe('HPF and TXT parsers', () => {
     expect(diff.stats?.Rwp?.value).toBeCloseTo(5.8, 6);
     expect(diff.phases).toHaveLength(1);
     expect(diff.phases[0].phaseId).toBe('SiO2');
+    expect(diff.phases[0].params?.chemicalFormula).toBe('SiO2');
+    expect(diff.phases[0].labelSource).toBe('formula');
+    expect(phaseDisplayLabel(diff.phases[0])).toBe('SiO$_2$');
     expect(diff.phases[0].angles).toEqual([26.64, 50.14]);
     expect(diff.phases[0].params?.SpaceGroup).toBe('P 32 2 1');
     expect(diff.phases[0].params?.inferredZ).toBe(3);
@@ -391,8 +418,18 @@ describe('HPF and TXT parsers', () => {
     const diff = parseHspTxtBuffer(buf, 'sample_XRD_Export.txt');
     expect(diff.sigma).toEqual([10.0, 11.0]);
     expect(diff.phases[0].params?.inferredZ).toBe(3);
+    expect(diff.phases[0].params?.chemicalFormula).toBe('SiO2');
+    expect(phaseDisplayLabel(diff.phases[0])).toBe('SiO$_2$');
     expect(diff.phases[0].params?.FormulaMass?.value).toBeCloseTo(180.25 / 3, 5);
     expect(diff.diagnostics?.some((d) => d.code === 'TXT_PARSED')).toBe(true);
+  });
+
+  it('uses explicit prettyNames as custom label and keeps formula default', () => {
+    const buf = buildSyntheticHpf(true);
+    const diff = parseDiffractogramBuffer(buf, 'sample.hpf', { prettyNames: { SiO2: 'Quartz' } });
+    expect(diff.phases[0].labelSource).toBe('custom');
+    expect(phaseDisplayLabel(diff.phases[0])).toBe('Quartz');
+    expect(diff.phases[0].params?.chemicalFormula).toBe('SiO2');
   });
 
   it('records diagnostics on HPF zero ESD and broken refinement block', () => {
