@@ -19,6 +19,8 @@ const PEAK_STRIDE = 192;
 const SCAN_HEADER_SIZE = 201;
 const SCAN_POINT_SIZE = 66;
 const TREF_SIZE = 68;
+// Счётчик точек скана продублирован в четырёх полях заголовка TScanPoint.
+const SCAN_POINT_COUNT_OFFSETS = [149, 153, 189, 197] as const;
 
 const cp1251Decoder = new TextDecoder('windows-1251');
 
@@ -55,6 +57,30 @@ function readTRef(raw: Uint8Array, view: DataView, off: number): [string, ValueW
   const [label, end] = readLStr(raw, view, off + TREF_SIZE);
   const err = Number.isFinite(deviation) && deviation > 0 ? deviation : null;
   return [label, { value, error: err }, end];
+}
+
+/**
+ * Возвращает число точек скана из заголовка TScanPoint.
+ *
+ * В обычном файле HighScore Plus все четыре поля `SCAN_POINT_COUNT_OFFSETS` равны
+ * числу точек; в файле с незаполненной парой массивов скана поля 149 и 189 обнулены
+ * при 153 = 197 = N. Берётся наибольший счётчик; значение вне границ потока —
+ * повреждённый заголовок.
+ */
+function readScanPointCount(raw: Uint8Array, view: DataView, scanStart: number): number {
+  const bodyStart = scanStart + SCAN_HEADER_SIZE;
+  const capacity = Math.max(0, Math.floor((raw.length - bodyStart) / SCAN_POINT_SIZE));
+  let count = 0;
+  for (const offset of SCAN_POINT_COUNT_OFFSETS) {
+    const value = view.getInt32(scanStart + offset, true);
+    if (value < 0 || value > capacity) {
+      throw new HpfFormatError(`Invalid scan point count ${value} at offset ${scanStart + offset}`);
+    }
+    if (value > count) {
+      count = value;
+    }
+  }
+  return count;
 }
 
 function encodeCp1251Ascii(str: string): Uint8Array {
@@ -327,7 +353,7 @@ export function parseHpfBuffer(
 
   // Точки скана TScanPoint (201B header + 66B/point)
   const scanStart = peaksStart + peakCount * PEAK_STRIDE;
-  const nPoints = view.getInt32(scanStart + 189, true);
+  const nPoints = readScanPointCount(raw, view, scanStart);
   const ptsOffset = scanStart + SCAN_HEADER_SIZE;
 
   const x: number[] = [];

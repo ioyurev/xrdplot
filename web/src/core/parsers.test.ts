@@ -68,6 +68,7 @@ interface SyntheticHpfOptions {
   powdllProlog?: boolean;
   withBibliography?: boolean;
   esdMode?: 'absent' | 'zero' | 'positive';
+  scanCountMode?: 'primary' | 'secondary' | 'all';
 }
 
 function buildSyntheticHpf(optsInput: boolean | SyntheticHpfOptions): ArrayBuffer {
@@ -78,6 +79,7 @@ function buildSyntheticHpf(optsInput: boolean | SyntheticHpfOptions): ArrayBuffe
     powdllProlog = false,
     withBibliography = false,
     esdMode = 'absent',
+    scanCountMode = 'primary',
   } = opts;
   const out: number[] = [];
   pushU32(out, 6);
@@ -106,7 +108,14 @@ function buildSyntheticHpf(optsInput: boolean | SyntheticHpfOptions): ArrayBuffe
   const hdr = new Uint8Array(201);
   const hdv = new DataView(hdr.buffer);
   hdv.setFloat64(4, 1.5406, true);
-  hdv.setInt32(189, 3, true);
+  const countOffsets: Record<string, number[]> = {
+    primary: [189],
+    secondary: [153, 197],
+    all: [149, 153, 189, 197],
+  };
+  for (const offset of countOffsets[scanCountMode]) {
+    hdv.setInt32(offset, 3, true);
+  }
   out.push(...hdr);
 
   for (const [xi, oi, ci, bi] of [
@@ -319,6 +328,14 @@ describe('HPF and TXT parsers', () => {
     expect(diff.x).toHaveLength(3);
     expect(diff.phases).toHaveLength(0);
     expect(diff.stats).toBeNull();
+  });
+
+  it('parses raw HPF scan whose primary scan-count fields are zeroed', () => {
+    const buf = buildSyntheticHpf({ withRefinement: false, scanCountMode: 'secondary' });
+    const diff = parseHpfBuffer(buf, 'secondary_counts.hpf');
+    expect(diff.x).toEqual([20.0, 20.02, 20.04]);
+    expect(diff.iObs).toEqual([100.0, 250.0, 120.0]);
+    expect(diff.phases).toHaveLength(0);
   });
 
   it('throws HpfFormatError on invalid bytes', () => {

@@ -138,7 +138,3 @@ convention = "google"
     # T201: CLI fallback prints installation hint when optional PyQt6 is absent
     "T201",
 ]
-"xrdplot/colors.py" = [
-    # PLW0603: global-statement; module-level color cycle singleton reset() mutates _cycle
-    "PLW0603",
-]

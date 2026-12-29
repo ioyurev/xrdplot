@@ -22,7 +22,7 @@ repos:
         pass_filenames: false
       - id: vulture
         name: vulture
-        entry: uv run --no-project --with vulture vulture xrdplot tests
+        entry: uv run --no-project --with vulture vulture xrdplot tests vulture_whitelist.py
         language: system
         types: [python]
         pass_filenames: false

@@ -2,10 +2,12 @@
 
 Фикстура собирает валидный сжатый ``zlib``-поток без привязки к внешним файлам.
 """
+
 from __future__ import annotations
 
 import struct
 import zlib
+from enum import StrEnum
 from pathlib import Path
 
 import pytest
@@ -40,12 +42,28 @@ def _pack_atom(element: str, wyckoff: str, sof: float = 1.0) -> bytes:
     return bytes(buf)
 
 
+class _ScanCountMode(StrEnum):
+    """Вариант раскладки счётчика точек в заголовке TScanPoint."""
+
+    PRIMARY = "primary"
+    SECONDARY = "secondary"
+    ALL = "all"
+
+
+_SCAN_COUNT_OFFSETS: dict[_ScanCountMode, tuple[int, ...]] = {
+    _ScanCountMode.PRIMARY: (189,),
+    _ScanCountMode.SECONDARY: (153, 197),
+    _ScanCountMode.ALL: (149, 153, 189, 197),
+}
+
+
 def _build_synthetic_hpf(
     with_refinement: bool = True,
     *,
     powdll_prolog: bool = False,
     with_bibliography: bool = False,
     esd_mode: str = "absent",
+    scan_count_mode: _ScanCountMode = _ScanCountMode.PRIMARY,
 ) -> bytes:
     buf = bytearray()
     buf.extend(struct.pack("<I", 6))  # version 6
@@ -70,7 +88,8 @@ def _build_synthetic_hpf(
     # Scan header (201B) + 3 points (66B each)
     scan_hdr = bytearray(201)
     struct.pack_into("<d", scan_hdr, 4, 1.5406)
-    struct.pack_into("<i", scan_hdr, 189, 3)
+    for off in _SCAN_COUNT_OFFSETS[scan_count_mode]:
+        struct.pack_into("<i", scan_hdr, off, 3)
     buf.extend(scan_hdr)
 
     f3_flag = 0 if esd_mode == "absent" else 1
@@ -79,12 +98,22 @@ def _build_synthetic_hpf(
         (20.02, 250.0, 245.0, 10.0),
         (20.04, 120.0, 118.0, 10.0),
     ):
-        e_i = (o_i ** 0.5) if esd_mode == "positive" else 0.0
+        e_i = (o_i**0.5) if esd_mode == "positive" else 0.0
         pt = struct.pack(
             "<idddd4BHddd",
-            1, b_i, c_i, 1.0, 0.0,
-            1, 1, 1, f3_flag, 1,
-            o_i, x_i, e_i,
+            1,
+            b_i,
+            c_i,
+            1.0,
+            0.0,
+            1,
+            1,
+            1,
+            f3_flag,
+            1,
+            o_i,
+            x_i,
+            e_i,
         )
         buf.extend(pt)
 
@@ -189,7 +218,7 @@ def test_parse_hpf_full_refinement(tmp_path: Path) -> None:
     assert diff.stats.Rwp.value == pytest.approx(5.8)
     assert len(diff.phases) == 1
 
-    phase = diff.phases[0]
+    (phase,) = diff.phases
     assert phase.phase_id == "SiO2"
     assert phase.angles.tolist() == pytest.approx([26.64, 50.14])
     assert phase.params is not None
@@ -208,6 +237,16 @@ def test_parse_hpf_raw_scan_without_refinement(tmp_path: Path) -> None:
     assert diff.x.size == 3
     assert diff.phases == []
     assert diff.stats is None
+
+
+def test_parse_hpf_scan_count_from_secondary_fields(tmp_path: Path) -> None:
+    """В HPF с обнулёнными полями 149/189 счётчик точек читается из полей 153/197."""
+    hpf_file = tmp_path / "secondary_counts.hpf"
+    hpf_file.write_bytes(_build_synthetic_hpf(with_refinement=False, scan_count_mode=_ScanCountMode.SECONDARY))
+
+    diff = parse_hpf(hpf_file)
+    assert diff.x.tolist() == pytest.approx([20.0, 20.02, 20.04])
+    assert diff.i_obs.tolist() == pytest.approx([100.0, 250.0, 120.0])
 
 
 def test_parse_hpf_invalid_stream_raises(tmp_path: Path) -> None:
@@ -232,9 +271,10 @@ def test_parse_hpf_powdll_prolog_bibliography_and_zero_esd(tmp_path: Path) -> No
     assert diff.stats.Rwp is not None
     assert diff.stats.Rwp.value == pytest.approx(5.8)
     assert len(diff.phases) == 1
-    assert diff.phases[0].angles.tolist() == pytest.approx([26.64, 50.14])
-    assert diff.phases[0].params is not None
-    assert diff.phases[0].params.SpaceGroup == "I-43d"
+    (phase,) = diff.phases
+    assert phase.angles.tolist() == pytest.approx([26.64, 50.14])
+    assert phase.params is not None
+    assert phase.params.SpaceGroup == "I-43d"
     assert diff.sigma is None
 
 

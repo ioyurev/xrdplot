@@ -86,7 +86,8 @@
       "title": "xrdplot: сборка и конфигурация",
       "patterns": [
         "pyproject.toml",
-        ".pre-commit-config.yaml"
+        ".pre-commit-config.yaml",
+        "vulture_whitelist.py"
       ],
       "default": false,
       "description": "Манифест пакета pyproject.toml и зависимостей",

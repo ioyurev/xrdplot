@@ -5,6 +5,7 @@
 Атомные массы элементов и символы 230 пространственных групп разрешаются
 динамически через ``pymatgen`` без вшитых таблиц экземпляров.
 """
+
 from __future__ import annotations
 
 import functools
@@ -14,6 +15,7 @@ import struct
 import zlib
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from pymatgen.core.periodic_table import Element
@@ -33,6 +35,16 @@ PEAK_STRIDE = 192
 SCAN_HEADER_SIZE = 201
 SCAN_POINT_SIZE = 66
 TREF_SIZE = 68
+# Счётчик точек скана продублирован в четырёх полях заголовка TScanPoint.
+SCAN_POINT_COUNT_OFFSETS = (149, 153, 189, 197)
+# Смещения полей внутри 66-байтовой записи точки скана.
+SCAN_BKG_OFFSET = 4
+SCAN_CALC_OFFSET = 12
+SCAN_POINT_FLAG_OFFSET = 36
+SCAN_ESD_FLAG_OFFSET = 39
+SCAN_OBS_OFFSET = 42
+SCAN_X_OFFSET = 50
+SCAN_ESD_OFFSET = 58
 
 
 class HpfFormatError(ValueError):
@@ -45,6 +57,35 @@ class _PeakRecord:
     phase_id: int
 
 
+class _LStr(NamedTuple):
+    text: str
+    end: int
+
+
+class _TRef(NamedTuple):
+    label: str
+    value: ValueWithError
+    end: int
+
+
+class _LabelSpot(NamedTuple):
+    start: int
+    end: int
+
+
+class _AtomTable(NamedTuple):
+    counts: dict[str, float]
+    end: int
+
+
+class _PhaseBlock(NamedTuple):
+    params: PhaseParams
+    scale: ValueWithError
+    zmv: float
+    uid: int
+    end: int
+
+
 @functools.lru_cache(maxsize=128)
 def _atomic_weight_f32(symbol: str) -> float:
     """Возвращает стандартную атомную массу элемента, округлённую к IEEE 754 float32."""
@@ -52,7 +93,8 @@ def _atomic_weight_f32(symbol: str) -> float:
         mass = float(Element(symbol).atomic_mass)
     except Exception as exc:
         raise HpfFormatError(f"Unknown chemical element symbol: {symbol!r}") from exc
-    return float(struct.unpack("<f", struct.pack("<f", mass))[0])
+    (round_weight,) = struct.unpack("<f", struct.pack("<f", mass))
+    return float(round_weight)
 
 
 @functools.lru_cache(maxsize=256)
@@ -67,7 +109,7 @@ def _space_group_symbol(sg_code: int) -> str:
         return "N/A"
 
 
-def _lstr(raw: bytes, off: int) -> tuple[str, int]:
+def _lstr(raw: bytes, off: int) -> _LStr:
     """Читает строку с 4-байтовым префиксом длины (uint32 LE) в кодировке Windows-1251."""
     if off < 0 or off + 4 > len(raw):
         raise HpfFormatError(f"String header out of range at offset {off}")
@@ -75,28 +117,31 @@ def _lstr(raw: bytes, off: int) -> tuple[str, int]:
     if length > 100_000 or off + 4 + length > len(raw):
         raise HpfFormatError(f"Invalid string length {length} at offset {off}")
     text = raw[off + 4 : off + 4 + length].decode("cp1251", errors="replace")
-    return text, off + 4 + length
+    return _LStr(text=text, end=off + 4 + length)
 
 
-def _tref(raw: bytes, off: int) -> tuple[str, ValueWithError, int]:
+def _tref(raw: bytes, off: int) -> _TRef:
     """Читает запись TRefinable (68 байт: value@+5, deviation@+13) и её строковую метку."""
     if off < 0 or off + TREF_SIZE > len(raw):
         raise HpfFormatError(f"TRefinable out of range at offset {off}")
-    value, deviation = struct.unpack_from("<dd", raw, off + 5)
-    label, end = _lstr(raw, off + TREF_SIZE)
+    numbers = struct.unpack_from("<dd", raw, off + 5)
+    value, deviation = numbers
+    label = _lstr(raw, off + TREF_SIZE)
     err = deviation if (math.isfinite(deviation) and deviation > 0.0) else None
-    return label, ValueWithError(value, err), end
+    return _TRef(label=label.text, value=ValueWithError(value, err), end=label.end)
 
 
-def _find_label(raw: bytes, start: int, suffix: str) -> tuple[int, int]:
+def _find_label(raw: bytes, start: int, suffix: str) -> _LabelSpot:
     """Ищет строку с префиксом длины, оканчивающуюся на ``suffix``."""
     needle = suffix.encode("cp1251")
     idx = raw.find(needle, start)
     while idx != -1:
         end = idx + len(needle)
         for lpos in range(idx - 4, max(idx - 128, start - 1), -1):
-            if lpos >= 0 and struct.unpack_from("<I", raw, lpos)[0] == end - (lpos + 4):
-                return lpos, end
+            if lpos >= 0:
+                (declared_len,) = struct.unpack_from("<I", raw, lpos)
+                if declared_len == end - (lpos + 4):
+                    return _LabelSpot(start=lpos, end=end)
         idx = raw.find(needle, idx + 1)
     raise HpfFormatError(f"Label ending with {suffix!r} not found after offset {start}")
 
@@ -112,15 +157,35 @@ def _find_refinement_start(raw: bytes, scan_end: int) -> int:
         if tref_start >= scan_end:
             (str_len,) = struct.unpack_from("<I", raw, lpos)
             if len(needle) <= str_len <= 64 and lpos + 4 + str_len + TREF_SIZE + 4 <= len(raw):
-                label1, _, after_zero_shift = _tref(raw, tref_start)
-                if label1.startswith("Zero Shift"):
-                    (len2,) = struct.unpack_from("<I", raw, after_zero_shift + TREF_SIZE)
-                    if len2 <= 100_000 and after_zero_shift + TREF_SIZE + 4 + len2 <= len(raw):
-                        label2, _, _ = _tref(raw, after_zero_shift)
-                        if label2.startswith("Specimen Displacement"):
+                zero_shift = _tref(raw, tref_start)
+                if zero_shift.label.startswith("Zero Shift"):
+                    (len2,) = struct.unpack_from("<I", raw, zero_shift.end + TREF_SIZE)
+                    if len2 <= 100_000 and zero_shift.end + TREF_SIZE + 4 + len2 <= len(raw):
+                        specimen = _tref(raw, zero_shift.end)
+                        if specimen.label.startswith("Specimen Displacement"):
                             return tref_start
         idx = raw.find(needle, idx + 1)
     raise HpfFormatError(f"Refinement global parameters not found after offset {scan_end}")
+
+
+def _scan_point_count(raw: bytes, scan_start: int) -> int:
+    """Возвращает число точек скана из заголовка ``TScanPoint``.
+
+    В обычном файле HighScore Plus все четыре поля ``SCAN_POINT_COUNT_OFFSETS``
+    равны числу точек, но в файле с незаполненной парой массивов скана (HPF,
+    сохранённый HighScore Plus 3.0.5 после правки скана) поля 149 и 189 обнулены
+    при ``153 = 197 = N``. Берётся наибольший счётчик; значение вне границ потока
+    означает повреждённый заголовок.
+    """
+    body_start = scan_start + SCAN_HEADER_SIZE
+    capacity = max(0, (len(raw) - body_start) // SCAN_POINT_SIZE)
+    counts: list[int] = []
+    for off in SCAN_POINT_COUNT_OFFSETS:
+        (value,) = struct.unpack_from("<i", raw, scan_start + off)
+        if value < 0 or value > capacity:
+            raise HpfFormatError(f"Invalid scan point count {value} at offset {scan_start + off}")
+        counts.append(value)
+    return max(counts)
 
 
 def _cell_volume(
@@ -152,7 +217,7 @@ def infer_formula_units_z(counts: dict[str, float]) -> int:
     return functools.reduce(math.gcd, int_counts)
 
 
-def _parse_atoms(raw: bytes, off: int) -> tuple[dict[str, float], int]:
+def _parse_atoms(raw: bytes, off: int) -> _AtomTable:
     """Разбирает список атомов фазы и возвращает словарь {элемент: число_атомов_в_ячейке}."""
     (n_atoms,) = struct.unpack_from("<i", raw, off + 34)
     if n_atoms < 0 or n_atoms > 10_000:
@@ -161,48 +226,54 @@ def _parse_atoms(raw: bytes, off: int) -> tuple[dict[str, float], int]:
     counts: dict[str, float] = {}
     for index in range(n_atoms):
         for _ in range(3):  # X, Y, Z
-            _, _, p = _tref(raw, p)
+            p = _tref(raw, p).end
         p += 4
-        _, _, p = _tref(raw, p)  # Biso
-        _, sof, p = _tref(raw, p)  # Site occupancy factor
-        _, p = _lstr(raw, p)  # Site label
-        element, p = _lstr(raw, p)
+        p = _tref(raw, p).end  # Biso
+        occupancy = _tref(raw, p)  # Site occupancy factor
+        p = occupancy.end
+        p = _lstr(raw, p).end  # Site label
+        element = _lstr(raw, p)
+        p = element.end
         p += 8
-        wyckoff, p = _lstr(raw, p)
-        digits = "".join(ch for ch in wyckoff if ch.isdigit())
+        wyckoff = _lstr(raw, p)
+        p = wyckoff.end
+        digits = "".join(ch for ch in wyckoff.text if ch.isdigit())
         multiplicity = int(digits) if digits else 1
-        elem_clean = element.strip()
+        elem_clean = element.text.strip()
         if elem_clean:
-            counts[elem_clean] = counts.get(elem_clean, 0.0) + multiplicity * sof.value
+            counts[elem_clean] = counts.get(elem_clean, 0.0) + multiplicity * occupancy.value.value
         for _ in range(6):  # B11..B23
-            _, _, p = _tref(raw, p)
+            p = _tref(raw, p).end
         if index < n_atoms - 1:
             p += 30
-    return counts, p
+    return _AtomTable(counts=counts, end=p)
 
 
 def _parse_phase(
     raw: bytes,
     start: int,
-) -> tuple[PhaseParams, ValueWithError, float, int, int]:
+) -> _PhaseBlock:
     """Разбирает одну фазу TPhase из бинарного потока."""
-    lpos, _ = _find_label(raw, start, " Scale Factor")
-    _, scale, p = _tref(raw, lpos - TREF_SIZE)
-    p += 4
+    factor_spot = _find_label(raw, start, " Scale Factor")
+    scale_tref = _tref(raw, factor_spot.start - TREF_SIZE)
+    p = scale_tref.end + 4
     cell: list[ValueWithError] = []
     for _ in range(6):
-        _, value, p = _tref(raw, p)
-        cell.append(value)
-    counts, p = _parse_atoms(raw, p)
-    _, r_end = _find_label(raw, p, " Roughness")
-    (rbragg_val,) = struct.unpack_from("<d", raw, r_end + 41)
-    _title, pt = _lstr(raw, r_end + 49)
-    _, pt2 = _lstr(raw, pt + 28)
-    _, pt3 = _lstr(raw, pt2 + 8)
-    _, pt4 = _lstr(raw, pt3)
+        cell_tref = _tref(raw, p)
+        cell.append(cell_tref.value)
+        p = cell_tref.end
+    atoms = _parse_atoms(raw, p)
+    counts = atoms.counts
+    roughness = _find_label(raw, atoms.end, " Roughness")
+    (rbragg_val,) = struct.unpack_from("<d", raw, roughness.end + 41)
+    pt = _lstr(raw, roughness.end + 49).end
+    pt = _lstr(raw, pt + 28).end
+    pt = _lstr(raw, pt + 8).end
+    pt = _lstr(raw, pt).end
     for _ in range(5):
-        _, pt4 = _lstr(raw, pt4)
-    uid, _flag, sg_code = struct.unpack_from("<iii", raw, pt4 + 77)
+        pt = _lstr(raw, pt).end
+    tail = struct.unpack_from("<iii", raw, pt + 77)
+    uid, _flag, sg_code = tail
 
     a, b, c, alpha, beta, gamma = cell
     vol_val = _cell_volume(a.value, b.value, c.value, alpha.value, beta.value, gamma.value)
@@ -227,7 +298,13 @@ def _parse_phase(
     if refined_vol is not None:
         params = replace(params, Volume=refined_vol)
 
-    return params, scale, cell_mass * vol_val, uid, pt4 + 89
+    return _PhaseBlock(
+        params=params,
+        scale=scale_tref.value,
+        zmv=cell_mass * vol_val,
+        uid=uid,
+        end=pt + 89,
+    )
 
 
 def _compute_hill_howard_weights(
@@ -243,11 +320,7 @@ def _compute_hill_howard_weights(
     result: list[ValueWithError] = []
     for s, term in zip(scales, terms, strict=True):
         w = 100.0 * term / total
-        err = (
-            w * (s.error / s.value)
-            if (multi and s.error is not None and s.value > 0.0)
-            else None
-        )
+        err = w * (s.error / s.value) if (multi and s.error is not None and s.value > 0.0) else None
         result.append(ValueWithError(w, err))
     return result
 
@@ -272,8 +345,9 @@ def parse_hpf(
     off = 4
     doc_strings: list[str] = []
     for _ in range(4):
-        s, off = _lstr(raw, off)
-        doc_strings.append(s)
+        doc = _lstr(raw, off)
+        doc_strings.append(doc.text)
+        off = doc.end
 
     if raw[off]:
         (bmp_size,) = struct.unpack_from("<I", raw, off + 1)
@@ -284,8 +358,10 @@ def parse_hpf(
     (hist_count,) = struct.unpack_from("<I", raw, off + 187)
     pos = off + 191
     for _ in range(hist_count):
-        _, pos = _lstr(raw, pos)
-    dataset_name, pos = _lstr(raw, pos + 2)
+        pos = _lstr(raw, pos).end
+    dataset = _lstr(raw, pos + 2)
+    dataset_name = dataset.text
+    pos = dataset.end
 
     # Пики TPeak (192 байта на запись)
     (peak_count,) = struct.unpack_from("<I", raw, pos + 10)
@@ -293,13 +369,13 @@ def parse_hpf(
     peaks: list[_PeakRecord] = []
     for i in range(peak_count):
         base = peaks_start + i * PEAK_STRIDE
-        pk_pos = struct.unpack_from("<d", raw, base + 14)[0]
-        pk_phase_id = struct.unpack_from("<i", raw, base + 164)[0]
+        (pk_pos,) = struct.unpack_from("<d", raw, base + 14)
+        (pk_phase_id,) = struct.unpack_from("<i", raw, base + 164)
         peaks.append(_PeakRecord(position=pk_pos, phase_id=pk_phase_id))
 
     # Точки скана TScanPoint (заголовок 201 байт + точки по 66 байт)
     scan_start = peaks_start + peak_count * PEAK_STRIDE
-    (n_points,) = struct.unpack_from("<i", raw, scan_start + 189)
+    n_points = _scan_point_count(raw, scan_start)
     pts_offset = scan_start + SCAN_HEADER_SIZE
 
     x_list: list[float] = []
@@ -311,13 +387,15 @@ def parse_hpf(
     has_positive_esd = False
 
     for k in range(n_points):
-        (_, b_i, c_i, _w, _z, f0, _f1, _f2, f3, _u, o_i, x_i, e_i) = struct.unpack_from(
-            "<idddd4BHddd",
-            raw,
-            pts_offset + k * SCAN_POINT_SIZE,
-        )
-        if not f0:
+        base = pts_offset + k * SCAN_POINT_SIZE
+        if not raw[base + SCAN_POINT_FLAG_OFFSET]:
             continue
+        f3 = raw[base + SCAN_ESD_FLAG_OFFSET]
+        (b_i,) = struct.unpack_from("<d", raw, base + SCAN_BKG_OFFSET)
+        (c_i,) = struct.unpack_from("<d", raw, base + SCAN_CALC_OFFSET)
+        (o_i,) = struct.unpack_from("<d", raw, base + SCAN_OBS_OFFSET)
+        (x_i,) = struct.unpack_from("<d", raw, base + SCAN_X_OFFSET)
+        (e_i,) = struct.unpack_from("<d", raw, base + SCAN_ESD_OFFSET)
         x_list.append(x_i)
         obs_list.append(o_i)
         calc_list.append(c_i)
@@ -332,11 +410,7 @@ def parse_hpf(
     obs_arr = np.array(obs_list, dtype=float)
     calc_arr = np.array(calc_list, dtype=float)
     bkg_arr = np.array(bkg_list, dtype=float)
-    sigma_arr = (
-        np.array(esd_list, dtype=float)
-        if (all_esd and has_positive_esd and esd_list)
-        else None
-    )
+    sigma_arr = np.array(esd_list, dtype=float) if (all_esd and has_positive_esd and esd_list) else None
 
     # Защищённый разбор глобальных параметров и фаз (могут отсутствовать в сыром скане)
     stats: RefinementStats | None = None
@@ -344,9 +418,10 @@ def parse_hpf(
 
     try:
         p = _find_refinement_start(raw, scan_end)
-        _, _zero_shift, p = _tref(raw, p)
-        _, _spec_disp, p = _tref(raw, p)
-        rp_val, rwp_val, rexp_val, gof_val = struct.unpack_from("<dddd", raw, p + 12)
+        p = _tref(raw, p).end  # Zero Shift
+        p = _tref(raw, p).end  # Specimen Displacement
+        ratio_values = struct.unpack_from("<dddd", raw, p + 12)
+        rp_val, rwp_val, rexp_val, gof_val = ratio_values
         if rwp_val > 0.0 or rp_val > 0.0:
             stats = RefinementStats(
                 Rwp=ValueWithError(rwp_val),
@@ -355,7 +430,7 @@ def parse_hpf(
                 GOF=ValueWithError(gof_val),
             )
 
-        _, sr_end = _find_label(raw, p, "Profile Fit Shape 3 Right")
+        sr_end = _find_label(raw, p, "Profile Fit Shape 3 Right").end
         (n_phases,) = struct.unpack_from("<i", raw, sr_end + 32)
         if 0 < n_phases <= 100:
             parsed_params: list[PhaseParams] = []
@@ -365,15 +440,16 @@ def parse_hpf(
             titles: list[str] = []
             p_cursor = sr_end
             for _ in range(n_phases):
-                lpos, _ = _find_label(raw, p_cursor, " Scale Factor")
-                label_sf, _, _ = _tref(raw, lpos - TREF_SIZE)
-                phase_title_from_sf = label_sf[: -len(" Scale Factor")].strip()
-                p_params, sf, zmv, uid, p_cursor = _parse_phase(raw, p_cursor)
-                parsed_params.append(p_params)
-                scales.append(sf)
-                zmv_list.append(zmv)
-                uids.append(uid)
+                factor_spot = _find_label(raw, p_cursor, " Scale Factor")
+                label_sf = _tref(raw, factor_spot.start - TREF_SIZE)
+                phase_title_from_sf = label_sf.label[: -len(" Scale Factor")].strip()
+                block = _parse_phase(raw, p_cursor)
+                parsed_params.append(block.params)
+                scales.append(block.scale)
+                zmv_list.append(block.zmv)
+                uids.append(block.uid)
                 titles.append(phase_title_from_sf)
+                p_cursor = block.end
 
             weights = _compute_hill_howard_weights(scales, zmv_list)
             for idx_p, (p_params, weight, uid, p_title) in enumerate(
@@ -404,6 +480,6 @@ def parse_hpf(
         i_bkg=bkg_arr,
         phases=phases,
         stats=stats,
-        title=title or dataset_name or doc_strings[0],
+        title=title or dataset_name or next(iter(doc_strings), ""),
         sigma=sigma_arr,
     )
